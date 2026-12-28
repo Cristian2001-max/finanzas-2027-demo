@@ -95,11 +95,16 @@
     }
 
     getConfig() {
+      const defaults = getDeps().seed.getDemoSeed().config;
       const st = this._readRaw();
       if (!st || !st.config) {
-        return getDeps().seed.getDemoSeed().config;
+        return defaults;
       }
-      return cloneDeep(st.config);
+      const loaded = cloneDeep(st.config);
+      for (const [k, v] of Object.entries(defaults)) {
+        if (!(k in loaded)) loaded[k] = cloneDeep(v);
+      }
+      return loaded;
     }
 
     saveConfig(config) {
@@ -118,6 +123,7 @@
           amount_cop: Number(t.amount_cop),
           is_ant_expense: Boolean(t.is_ant_expense),
           recurring: Boolean(t.recurring),
+          tags: getDeps().engine.normalizeTags(t.tags || []),
           notes: t.notes || '',
         }))
         .sort((a, b) => {
@@ -144,6 +150,7 @@
         payer: String(tx.payer),
         is_ant_expense: Boolean(tx.is_ant_expense),
         recurring: Boolean(tx.recurring),
+        tags: getDeps().engine.normalizeTags(tx.tags || []),
         notes: String(tx.notes || ''),
       };
       const idx = list.findIndex((item) => item.id === normalized.id);
@@ -283,11 +290,14 @@
     exportTransactionsCsv() {
       const fields = [
         'id', 'date', 'type', 'title', 'amount', 'currency', 'amount_cop',
-        'category', 'bucket', 'scope', 'payer', 'is_ant_expense', 'recurring', 'notes',
+        'category', 'bucket', 'scope', 'payer', 'is_ant_expense', 'recurring', 'tags', 'notes',
       ];
       const rows = [fields.join(',')];
       for (const tx of this.listTransactions()) {
-        rows.push(fields.map((k) => csvEscape(tx[k])).join(','));
+        rows.push(fields.map((k) => {
+          if (k === 'tags') return csvEscape((tx.tags || []).map((t) => `#${t}`).join(' '));
+          return csvEscape(tx[k]);
+        }).join(','));
       }
       return `${rows.join('\r\n')}\r\n`;
     }
@@ -306,14 +316,18 @@
 
       const couple = engine.computeCoupleSettlement(config, txs, settlements, activeMonth);
       const summary = engine.computeSummary(config, txs, goals, activeMonth, activeMode);
+      const catBudgets = engine.computeCategoryBudgets(config, txs, activeMonth, activeMode);
       const evalGoals = engine.evaluateGoals(goals, config, activeMonth);
-      const alerts = engine.computeAlerts(config, summary, couple, evalGoals);
+      const alerts = engine.computeAlerts(config, summary, couple, evalGoals, catBudgets);
       const cashflow = engine.computeCashflowProjection(config, summary, goals);
+      const allTags = Array.from(new Set(txs.flatMap((t) => t.tags || []))).sort();
       return {
         config,
         summary,
         couple,
         goals: evalGoals,
+        category_budgets: catBudgets,
+        all_tags: allTags,
         alerts,
         cashflow,
         transactions: txs,
@@ -322,6 +336,8 @@
           rule_presets: engine.RULE_PRESETS,
           yield_presets: engine.COLOMBIA_YIELD_PRESETS,
           gmf_exempt_monthly_cop: engine.GMF_EXEMPT_MONTHLY_COP,
+          category_catalog: engine.CATEGORY_CATALOG,
+          suggested_tags: engine.SUGGESTED_TAGS,
         },
       };
     }
@@ -377,6 +393,7 @@
         payer,
         is_ant_expense: Boolean(isAnt),
         recurring: Boolean(item.recurring),
+        tags: engine.normalizeTags(item.tags || [], `${item.title || ''} ${item.notes || ''}`),
         notes: String(item.notes || '').trim(),
       };
       storage.upsertTransaction(tx);
@@ -400,6 +417,8 @@
             cfg.fx_rates = { ...(cfg.fx_rates || {}), ...val };
           } else if (key === 'rule_split' && val && typeof val === 'object') {
             cfg.rule_split = { ...(cfg.rule_split || {}), ...val };
+          } else if (key === 'category_budgets_cop' && val && typeof val === 'object') {
+            cfg.category_budgets_cop = { ...(cfg.category_budgets_cop || {}), ...val };
           } else {
             cfg[key] = val;
           }
@@ -415,6 +434,22 @@
       }
       if (m === 'POST' && path === '/api/transactions') {
         return upsertTxFromPayload(parseBody(rawBody));
+      }
+      if (m === 'POST' && path === '/api/transactions/parse') {
+        const body = parseBody(rawBody);
+        const cfg = storage.getConfig();
+        const items = engine.parseNaturalTransactions(body.text || '', cfg, body.date || null);
+        return jsonResp({ items, count: items.length });
+      }
+      if (m === 'POST' && path === '/api/transactions/batch') {
+        const body = parseBody(rawBody);
+        const items = Array.isArray(body.items) ? body.items : [];
+        const saved = [];
+        for (const item of items) {
+          const r = upsertTxFromPayload(item);
+          if (r.status === 200) saved.push(JSON.parse(r.body).transaction);
+        }
+        return jsonResp({ transactions: saved, count: saved.length, dashboard: buildDashboard() });
       }
       const txMatch = path.match(/^\/api\/transactions\/([^/]+)$/);
       if (txMatch) {
@@ -563,6 +598,32 @@
         }
         storage.importState(payload);
         return jsonResp({ status: 'imported', dashboard: buildDashboard() });
+      }
+      if (m === 'POST' && path === '/api/recurring/run') {
+        const cfg = storage.getConfig();
+        const activeMonth = searchParams.get('month') || cfg.active_month || '2027-01';
+        const created = engine.applyRecurringTemplates(cfg, storage.listTransactions(), activeMonth);
+        for (const tx of created) storage.upsertTransaction(tx);
+        return jsonResp({ created, created_count: created.length, dashboard: buildDashboard(activeMonth) });
+      }
+      if (m === 'POST' && path === '/api/ai-insights') {
+        const body = parseBody(rawBody);
+        const cfg = storage.getConfig();
+        const activeMonth = body.month || cfg.active_month || '2027-01';
+        return jsonResp(engine.answerFinanceQuestion(
+          body.question || '', cfg, storage.listTransactions(), storage.listGoals(), storage.listSettlements(), activeMonth, body.mode || null
+        ));
+      }
+      if (m === 'GET' && path === '/api/couple/sync-export') {
+        const cfg = storage.getConfig();
+        return jsonResp(engine.buildCoupleSyncPackage(cfg, storage.listTransactions(), searchParams.get('month') || null));
+      }
+      if (m === 'POST' && path === '/api/couple/sync-import') {
+        const body = parseBody(rawBody);
+        const cfg = storage.getConfig();
+        const res = engine.mergeCoupleSyncPackage(storage.listTransactions(), body, cfg);
+        for (const tx of res.added) storage.upsertTransaction(tx);
+        return jsonResp({ added_count: res.added_count, skipped_count: res.skipped_count, dashboard: buildDashboard() });
       }
       if (m === 'POST' && path === '/api/reset-demo') {
         storage.resetDemo();

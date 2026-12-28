@@ -7,10 +7,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Finanzas 2027 Colombia — Individual & Pareja</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=mobile1" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=monai2" />
 </head>
 <body>
   <div class="layout">
@@ -54,11 +56,29 @@
             <button class="seg-opt" data-cur="USD">USD</button>
             <button class="seg-opt" data-cur="BRL">BRL</button>
           </div>
+          <button class="btn btn-sm" id="btn-theme-toggle" type="button" title="Cambiar entre tema Oscuro Fintech y Claro Cálido MonAi">☀️ Cálido</button>
+          <button class="btn btn-sm" id="btn-open-chat" type="button" title="Pregúntale a tus Finanzas">💬 IA</button>
           <button class="btn btn-primary" id="btn-open-tx">+ Movimiento</button>
         </div>
       </header>
 
       <main class="content">
+        <!-- BARRA CAPTURA RÁPIDA NATURAL + VOZ (MONAI) -->
+        <section class="quick-bar" id="quick-capture-bar">
+          <div class="quick-bar-row">
+            <input type="text" class="quick-input" id="quick-input" placeholder="⚡ Escribe o dicta: 'Almuerzo 28000 y café 7000 #efectivo nuestro' o 'Uber 18.5k #nu mío'" />
+            <button class="btn btn-voice" id="btn-quick-voice" type="button" title="Dictar por voz (es-CO)">🎙️ Voz</button>
+            <button class="btn btn-cyan" id="btn-quick-parse" type="button">⚡ Analizar</button>
+          </div>
+          <div class="quick-preview" id="quick-preview">
+            <div class="quick-feedback" id="quick-feedback"></div>
+            <div class="quick-items-list" id="quick-items-list"></div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-sm" id="btn-quick-clear" type="button">Limpiar</button>
+              <button class="btn btn-primary btn-sm" id="btn-quick-save" type="button">⚡ Guardar todo en 1 clic</button>
+            </div>
+          </div>
+        </section>
         <!-- 1. DASHBOARD EJECUTIVO -->
         <section class="view active" id="view-dashboard">
           <div class="grid-kpi" id="kpi-grid"></div>
@@ -111,6 +131,16 @@
               <div id="dash-goals-mini"></div>
             </div>
           </div>
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Presupuestos por Categoría (Alertas 75% / 90% / 100%)</h3>
+                <div class="card-sub">Escaneo emoji-first estilo MonAi · Haz clic en ✏️ para ajustar el tope mensual</div>
+              </div>
+              <span class="pill pill-cyan" id="rollover-status-pill">✨ Mes Limpio</span>
+            </div>
+            <div class="cat-budget-grid" id="cat-budgets-grid"></div>
+          </div>
         </section>
 
         <!-- 2. MOVIMIENTOS Y GASTOS HORMIGA -->
@@ -138,11 +168,14 @@
                 <option value="expense">Gastos</option>
                 <option value="saving">Ahorro / Metas</option>
               </select>
-              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#fcd34d;cursor:pointer">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--amber);cursor:pointer">
                 <input type="checkbox" id="tx-filter-ant" /> Solo gastos hormiga 🐜
               </label>
+              <button class="btn btn-sm" id="btn-tx-view-mode" type="button">📱 Vista Compacta</button>
             </div>
-            <div class="table-wrap">
+            <div class="tag-chips-bar" id="tx-tag-chips"></div>
+            <div class="compact-list" id="tx-compact-list" style="display:none"></div>
+            <div class="table-wrap" id="tx-table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -197,6 +230,27 @@
                 <div class="card-sub" style="margin-bottom:8px;font-weight:700">Historial de conciliaciones Money Date</div>
                 <div id="settlements-history"></div>
               </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">🔗 Sync Ligero en Pareja (Sin Login — solo gastos 'Nuestro')</h3>
+                <div class="card-sub">Comparte únicamente los gastos comunes por enlace o JSON; tus gastos Mío/Tuyo permanecen 100% privados</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn btn-cyan btn-sm" id="btn-sync-copy-link" type="button">🔗 Copiar enlace compartido</button>
+                <button class="btn btn-sm" id="btn-sync-copy-json" type="button">📋 Copiar código JSON</button>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="field full">
+                <label>Importar paquete recibido de tu pareja (pega el enlace ?sync=... o el JSON 'ours')</label>
+                <textarea id="sync-import-input" rows="2" placeholder="Pega aquí el enlace compartido o el código JSON de gastos comunes..."></textarea>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;margin-top:10px">
+              <button class="btn btn-primary btn-sm" id="btn-sync-import" type="button">📥 Fusionar gastos comunes ('Nuestro')</button>
             </div>
           </div>
         </section>
@@ -304,6 +358,14 @@
                 <div class="field"><label>% Deseos</label><input type="number" id="cfg-r-wants" min="5" max="60" /></div>
                 <div class="field"><label>% Ahorro</label><input type="number" id="cfg-r-savings" min="5" max="70" /></div>
                 <div class="field"><label>Día del mes (simulación Safe-to-Spend)</label><input type="number" id="cfg-day" min="1" max="31" /></div>
+                <div class="field">
+                  <label>Ciclo mensual (Mes Limpio vs Rollover)</label>
+                  <select id="cfg-rollover">
+                    <option value="false">✨ Mes Limpio (reset a $0 cada mes)</option>
+                    <option value="true">♻️ Rollover mensual (arrastrar sobrante)</option>
+                  </select>
+                </div>
+                <div class="field"><label>Sobrante Rollover base (COP)</label><input type="number" id="cfg-rollover-carry" step="10000" min="0" /></div>
               </div>
             </form>
             <div class="card">
@@ -323,6 +385,42 @@
                   <button class="btn btn-danger" id="btn-reset-demo" type="button">♻️ Restaurar datos demo 2027</button>
                 </div>
               </div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">🔁 Recurrentes Auto-Agendadas</h3>
+                  <div class="card-sub">Se registran automáticamente al abrir la app cuando llega el día programado</div>
+                </div>
+                <button class="btn btn-cyan btn-sm" id="btn-run-recurring" type="button">▶ Ejecutar hoy</button>
+              </div>
+              <div id="recurring-list" style="margin-bottom:12px"></div>
+              <form id="rec-add-form" class="form-grid">
+                <div class="field"><label>Concepto recurrente</label><input type="text" id="rec-title" placeholder="Ej. Gimnasio, Internet..." required /></div>
+                <div class="field"><label>Monto (COP)</label><input type="number" id="rec-amount" min="100" step="1000" required /></div>
+                <div class="field"><label>Día del mes (1-31)</label><input type="number" id="rec-day" min="1" max="31" value="15" required /></div>
+                <div class="field"><label>Categoría</label><input type="text" id="rec-cat" value="Suscripciones" required /></div>
+                <div class="field full"><button class="btn btn-primary btn-sm" type="submit">+ Agregar recurrente</button></div>
+              </form>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">📲 Deep Link Apple Shortcuts / Android &amp; PWA</h3>
+                  <div class="card-sub">Automatiza tap de Apple Pay, botón de acción o notificaciones bancarias sin API bancaria</div>
+                </div>
+              </div>
+              <div class="field" style="margin-bottom:10px">
+                <label>Frase rápida para tu Atajo</label>
+                <input type="text" id="deeplink-text" value="Café 9000 #efectivo" />
+              </div>
+              <div class="field" style="margin-bottom:10px">
+                <label>URL Deep Link generada (auto=1 guarda al instante)</label>
+                <input type="text" id="deeplink-url" readonly class="mono" />
+              </div>
+              <button class="btn btn-cyan btn-sm" id="btn-copy-deeplink" type="button">📋 Copiar Deep Link</button>
             </div>
           </div>
         </section>
@@ -345,6 +443,7 @@
         <div class="field"><label>Cubeta 50/30/20</label><select id="tx-bucket"><option value="needs">Necesidades (50%)</option><option value="wants" selected>Deseos (30%)</option><option value="savings">Ahorro (20%)</option></select></div>
         <div class="field"><label>Ámbito Pareja</label><select id="tx-scope"><option value="ours">Nuestro (Común)</option><option value="mine">Mío (A)</option><option value="yours">Tuyo (B)</option></select></div>
         <div class="field"><label>Pagó / Recibió</label><select id="tx-payer"><option value="A">Cristian (A)</option><option value="B">Pareja (B)</option></select></div>
+        <div class="field full"><label>Hashtags (#tags)</label><input type="text" id="tx-tags" placeholder="Ej. #nu #efectivo #brasil2027" /><div class="tag-chips-bar" id="tx-modal-tag-hints" style="margin:4px 0 0"></div></div>
         <div class="field full"><label>Notas</label><input type="text" id="tx-notes" placeholder="Opcional" /></div>
         <div class="field full"><div class="nudge-box" id="tx-nudge"></div></div>
       </div>
@@ -394,8 +493,25 @@
     </form>
   </div>
 
+  <!-- MINI-CHAT PREGÚNTALE A TUS FINANZAS -->
+  <button class="chat-fab" id="chat-fab" type="button">💬 Pregúntale a tus Finanzas</button>
+  <div class="chat-drawer-bg" id="chat-drawer-bg">
+    <aside class="chat-drawer">
+      <div class="card-head" style="margin-bottom:0">
+        <div><h3 class="card-title">💬 Pregúntale a tus Finanzas</h3><div class="card-sub">Consultas en vivo sobre gastos, hormiga, pareja y metas</div></div>
+        <button class="btn btn-sm" id="btn-close-chat" type="button">✕</button>
+      </div>
+      <div class="tag-chips-bar" id="chat-suggestions" style="margin-bottom:0"></div>
+      <div class="chat-messages" id="chat-messages"></div>
+      <form class="chat-form" id="chat-form">
+        <input type="text" id="chat-input" placeholder="Ej. ¿Cuánto gasté con #nu?" required />
+        <button class="btn btn-primary btn-sm" type="submit">Enviar</button>
+      </form>
+    </aside>
+  </div>
+
   <div class="toast" id="toast"></div>
-  <script src="/static/charts.js?v=mobile1"></script>
-  <script src="/static/app.js?v=mobile1"></script>
+  <script src="/static/charts.js?v=monai2"></script>
+  <script src="/static/app.js?v=monai2"></script>
 </body>
 </html>

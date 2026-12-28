@@ -18,11 +18,11 @@ window.FinCharts = (() => {
         <div class="bar-row">
           <div class="bar-labels">
             <span><strong>${r.label}</strong> <span class="card-sub">(Meta ${target}%)</span></span>
-            <span class="mono" style="color:${over ? '#fb7185' : '#e2e8f0'}">${actual}% · ${fmtMoney(valCop)} <span class="card-sub">/ ${fmtMoney(budCop)}</span></span>
+            <span class="mono" style="color:${over ? 'var(--rose)' : 'var(--text)'}">${actual}% · ${fmtMoney(valCop)} <span class="card-sub">/ ${fmtMoney(budCop)}</span></span>
           </div>
           <div class="bar-track">
             <div class="bar-fill" style="width:${barW}%; background:${r.color};"></div>
-            <div title="Meta ${target}%" style="position:absolute; top:0; bottom:0; left:${markerLeft}%; width:2px; background:#fff; opacity:0.85;"></div>
+            <div title="Meta ${target}%" style="position:absolute; top:0; bottom:0; left:${markerLeft}%; width:2px; background:var(--text); opacity:0.65;"></div>
           </div>
         </div>`;
     }).join('');
@@ -54,14 +54,14 @@ window.FinCharts = (() => {
     }).join('');
 
     container.innerHTML = `
-      <div style="display:flex;align-items:center;gap:22px;flex-wrap:wrap">
-        <svg width="168" height="168" viewBox="0 0 168 168">
+      <div class="donut-wrap">
+        <svg width="168" height="168" viewBox="0 0 168 168" style="flex-shrink:0">
           <circle cx="84" cy="84" r="${r}" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="18"/>
           ${circles}
-          <text x="84" y="80" text-anchor="middle" fill="#94a3b8" font-size="11">Total Mes</text>
-          <text x="84" y="98" text-anchor="middle" fill="#f8fafc" font-size="13" font-weight="700">${fmtMoney(total)}</text>
+          <text x="84" y="80" text-anchor="middle" fill="var(--muted)" font-size="11">Total Mes</text>
+          <text x="84" y="98" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">${fmtMoney(total)}</text>
         </svg>
-        <div style="flex:1;min-width:210px">${legend}</div>
+        <div class="donut-legend">${legend}</div>
       </div>`;
   }
 
@@ -102,7 +102,8 @@ window.FinCharts = (() => {
     }).join('');
 
     container.innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+      <div class="chart-scroll-wrap">
+      <svg class="proj-svg" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
         <defs>
           <linearGradient id="wfGrad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#10b981" stop-opacity="0.34"/>
@@ -116,7 +117,8 @@ window.FinCharts = (() => {
         <polyline points="${wfPts}" fill="none" stroke="#10b981" stroke-width="2.8"/>
         ${xLabels}
       </svg>
-      <div style="display:flex;gap:16px;font-size:12px;color:#94a3b8;margin-top:8px;flex-wrap:wrap">
+      </div>
+      <div style="display:flex;gap:12px 16px;font-size:12px;color:#94a3b8;margin-top:8px;flex-wrap:wrap">
         <span><span style="color:#10b981">━━</span> Escenario What-If (${fmtMoney(proj.final_whatif_cop)})</span>
         <span><span style="color:#64748b">╌╌</span> Escenario Base (${fmtMoney(proj.final_base_cop)})</span>
         <span><span style="color:#f59e0b">╌╌</span> Suma Metas 2027</span>

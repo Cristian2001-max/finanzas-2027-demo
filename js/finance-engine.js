@@ -22,6 +22,70 @@
   const GMF_EXEMPT_MONTHLY_COP = roundTo(UVT_2026_COP * GMF_EXEMPT_UVT, 2);
   const WITHHOLDING_TAX_YIELD = 0.07;
 
+  const CATEGORY_CATALOG = {
+    Salario: { emoji: '💰', bucket: 'needs' },
+    Vivienda: { emoji: '🏠', bucket: 'needs' },
+    Servicios: { emoji: '💡', bucket: 'needs' },
+    Mercado: { emoji: '🥑', bucket: 'needs' },
+    Transporte: { emoji: '🚗', bucket: 'needs' },
+    Salud: { emoji: '🩺', bucket: 'needs' },
+    'Cafetería': { emoji: '☕', bucket: 'wants' },
+    Domicilios: { emoji: '🛵', bucket: 'wants' },
+    Snacks: { emoji: '🍦', bucket: 'wants' },
+    Salidas: { emoji: '🍔', bucket: 'wants' },
+    Suscripciones: { emoji: '💻', bucket: 'wants' },
+    'Estilo de vida': { emoji: '💎', bucket: 'wants' },
+    'Meta Brasil 2027': { emoji: '🇧🇷', bucket: 'savings' },
+    'Fondo Emergencia': { emoji: '🛡️', bucket: 'savings' },
+    'Reserva USD': { emoji: '💵', bucket: 'savings' },
+    General: { emoji: '🏷️', bucket: 'wants' },
+  };
+
+  const SUGGESTED_TAGS = ['nu', 'bancolombia', 'efectivo', 'quincena', 'brasil2027', 'hogar', 'pareja', 'rappi'];
+
+  function stripAccents(text) {
+    return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
+
+  function getCategoryEmoji(category) {
+    const cat = String(category || 'General').trim();
+    if (CATEGORY_CATALOG[cat]) return CATEGORY_CATALOG[cat].emoji;
+    const low = stripAccents(cat);
+    for (const [k, meta] of Object.entries(CATEGORY_CATALOG)) {
+      if (stripAccents(k) === low) return meta.emoji;
+    }
+    if (low.includes('cafe')) return '☕';
+    if (low.includes('domicil') || low.includes('rappi')) return '🛵';
+    if (low.includes('merc') || low.includes('super')) return '🥑';
+    if (low.includes('brasil') || low.includes('viaje')) return '🇧🇷';
+    if (low.includes('emergen')) return '🛡️';
+    if (low.includes('usd') || low.includes('dolar')) return '💵';
+    if (low.includes('salid') || low.includes('restaur') || low.includes('comid')) return '🍔';
+    if (low.includes('transp') || low.includes('uber')) return '🚗';
+    return '🏷️';
+  }
+
+  function normalizeTags(tags, extraText = '') {
+    const raw = [];
+    if (typeof tags === 'string') {
+      const hashMatches = tags.match(/#([A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]+)/g);
+      if (hashMatches) hashMatches.forEach((m) => raw.push(m.slice(1)));
+      else tags.split(/[,\s]+/).filter(Boolean).forEach((p) => raw.push(p));
+    } else if (Array.isArray(tags)) {
+      tags.forEach((t) => raw.push(String(t)));
+    }
+    if (extraText) {
+      const extraMatches = String(extraText).match(/#([A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]+)/g);
+      if (extraMatches) extraMatches.forEach((m) => raw.push(m.slice(1)));
+    }
+    const cleaned = [];
+    for (const item of raw) {
+      const val = stripAccents(item).replace(/^#+/, '').replace(/[^a-z0-9_-]/g, '').trim();
+      if (val && !cleaned.includes(val)) cleaned.push(val);
+    }
+    return cleaned;
+  }
+
   function roundTo(value, decimals = 2) {
     const num = Number(value);
     if (!Number.isFinite(num)) return 0;
@@ -326,7 +390,24 @@
     const wantsBudgetCop = roundTo(incomeCop * (Number(rule.wants ?? 30) / 100.0), 2);
     const needsBudgetCop = roundTo(incomeCop * (Number(rule.needs ?? 50) / 100.0), 2);
     const savingsBudgetCop = roundTo(incomeCop * (Number(rule.savings ?? 20) / 100.0), 2);
-    const safeToSpendDailyCop = roundTo(Math.max(0.0, wantsBudgetCop - wantsCop) / daysRemaining, 2);
+
+    const rolloverEnabled = Boolean(config && config.rollover_enabled);
+    let rolloverCop = 0.0;
+    if (rolloverEnabled) {
+      const prevM = previousMonth(month);
+      let prevTxs = (transactions || []).filter((t) => String(t.date || '').startsWith(prevM));
+      if (mode === 'individual') prevTxs = prevTxs.filter((t) => t.payer === 'A');
+      if (prevTxs.length > 0) {
+        const pInc = prevTxs.filter((t) => t.type === 'income').reduce((a, t) => a + Number(t.amount_cop || 0), 0);
+        const pExp = prevTxs.filter((t) => t.type === 'expense').reduce((a, t) => a + Number(t.amount_cop || 0), 0);
+        const pSav = prevTxs.filter((t) => t.type === 'saving').reduce((a, t) => a + Number(t.amount_cop || 0), 0);
+        rolloverCop = roundTo(Math.max(0.0, pInc - pExp - pSav), 2);
+      } else {
+        rolloverCop = roundTo(Math.max(0.0, Number((config && config.rollover_carry_cop) ?? 185000.0)), 2);
+      }
+    }
+    const effectiveWantsBudgetCop = roundTo(wantsBudgetCop + rolloverCop, 2);
+    const safeToSpendDailyCop = roundTo(Math.max(0.0, effectiveWantsBudgetCop - wantsCop) / daysRemaining, 2);
 
     const emCop = (goals || [])
       .filter((g) => String(g.name || '').toLowerCase().includes('emergencia'))
@@ -363,6 +444,9 @@
       free_money_cop: freeMoneyCop,
       net_balance_cop: netBalanceCop,
       saving_rate_pct: savingRatePct,
+      rollover_enabled: rolloverEnabled,
+      rollover_cop: rolloverCop,
+      effective_wants_budget_cop: effectiveWantsBudgetCop,
       safe_to_spend_daily_cop: safeToSpendDailyCop,
       emergency_fund_cop: roundTo(emCop, 2),
       emergency_months_coverage: emergencyMonths,
@@ -388,7 +472,7 @@
     };
   }
 
-  function computeAlerts(config, summary, couple, evaluatedGoals) {
+  function computeAlerts(config, summary, couple, evaluatedGoals, categoryBudgets = null) {
     const alerts = [];
     const actualPct = summary.rule_split.actual_pct;
     const targetPct = summary.rule_split.target;
@@ -466,6 +550,21 @@
       });
     }
 
+    if (Array.isArray(categoryBudgets) && categoryBudgets.length > 0) {
+      const hot = categoryBudgets.filter((b) => ['warning', 'critical', 'exceeded'].includes(b.status));
+      if (hot.length > 0) {
+        const topB = hot[0];
+        const sev = (topB.status === 'critical' || topB.status === 'exceeded') ? 'danger' : 'warning';
+        const lbl = topB.status === 'exceeded' ? 'Excedido (≥100%)' : (topB.status === 'critical' ? 'Crítico (≥90%)' : 'Preventivo (≥75%)');
+        alerts.push({
+          id: 'category_budget',
+          severity: sev,
+          title: `Tope categoría ${topB.emoji} ${topB.category}: ${lbl}`,
+          message: `Llevas $${fmtIntComma(topB.spent_cop)} de $${fmtIntComma(topB.budget_cop)} COP (${topB.pct}%). Te quedan $${fmtIntComma(topB.remaining_cop)} COP.`,
+          action: 'Revisa las barras por categoría en el Dashboard o ajusta el tope mensual.',
+        });
+      }
+    }
     return alerts;
   }
 
@@ -549,9 +648,345 @@
     };
   }
 
+  function previousMonth(month) {
+    try {
+      const [y, m] = String(month).split('-').slice(0, 2).map(Number);
+      if (!Number.isFinite(y) || !Number.isFinite(m)) return '2026-12';
+      if (m === 1) return `${String(y - 1).padStart(4, '0')}-12`;
+      return `${String(y).padStart(4, '0')}-${String(m - 1).padStart(2, '0')}`;
+    } catch (_) {
+      return '2026-12';
+    }
+  }
+
+  function computeCategoryBudgets(config, transactions, month, modeOverride = null) {
+    const mode = modeOverride || (config && config.mode) || 'pareja';
+    const budgetsCfg = (config && config.category_budgets_cop) || {};
+    let monthTxs = (transactions || []).filter((t) => String(t.date || '').startsWith(month) && t.type === 'expense');
+    if (mode === 'individual') monthTxs = monthTxs.filter((t) => t.payer === 'A');
+
+    const spentMap = {};
+    for (const t of monthTxs) {
+      const cat = String(t.category || 'General').trim() || 'General';
+      spentMap[cat] = roundTo((spentMap[cat] || 0) + Number(t.amount_cop || 0), 2);
+    }
+    const allCats = Array.from(new Set([...Object.keys(budgetsCfg), ...Object.keys(spentMap)]));
+    const rows = [];
+    for (const cat of allCats) {
+      const budgetCop = roundTo(Number(budgetsCfg[cat] || 0), 2);
+      const spentCop = roundTo(Number(spentMap[cat] || 0), 2);
+      if (budgetCop <= 0 && spentCop <= 0) continue;
+      const pct = budgetCop > 0 ? roundTo((spentCop / budgetCop) * 100.0, 1) : 0.0;
+      const remainingCop = budgetCop > 0 ? roundTo(Math.max(0.0, budgetCop - spentCop), 2) : 0.0;
+      const overCop = budgetCop > 0 ? roundTo(Math.max(0.0, spentCop - budgetCop), 2) : 0.0;
+      let status = 'ok';
+      if (budgetCop <= 0) status = 'unbudgeted';
+      else if (pct >= 100.0) status = 'exceeded';
+      else if (pct >= 90.0) status = 'critical';
+      else if (pct >= 75.0) status = 'warning';
+      rows.push({ category: cat, emoji: getCategoryEmoji(cat), spent_cop: spentCop, budget_cop: budgetCop, remaining_cop: remainingCop, over_cop: overCop, pct, status });
+    }
+    rows.sort((a, b) => {
+      const ba = a.budget_cop > 0 ? 1 : 0;
+      const bb = b.budget_cop > 0 ? 1 : 0;
+      if (bb !== ba) return bb - ba;
+      if (b.pct !== a.pct) return b.pct - a.pct;
+      return b.spent_cop - a.spent_cop;
+    });
+    return rows;
+  }
+
+  function inferCategoryAndType(textNorm) {
+    if (/\b(quincena|salario|sueldo|nomina|ingreso|freelance|prima|me pagaron|pago cliente|bono)\b/.test(textNorm)) {
+      return { type: 'income', category: 'Salario', bucket: 'needs' };
+    }
+    if (/\b(ahorro|ahorre|bolsillo|pagate primero|inverti|meta brasil|aporte meta)\b/.test(textNorm)) {
+      if (textNorm.includes('brasil') || textNorm.includes('viaje')) return { type: 'saving', category: 'Meta Brasil 2027', bucket: 'savings' };
+      if (textNorm.includes('emergencia')) return { type: 'saving', category: 'Fondo Emergencia', bucket: 'savings' };
+      if (textNorm.includes('usd') || textNorm.includes('dolar')) return { type: 'saving', category: 'Reserva USD', bucket: 'savings' };
+      return { type: 'saving', category: 'Meta Brasil 2027', bucket: 'savings' };
+    }
+    const rules = [
+      [/\b(cafe|tinto|capuccino|capuchino|latte|juan valdez|starbucks|tostao|panaderia|croissant|cafeteria)\b/, 'Cafetería', 'wants'],
+      [/\b(rappi|domicilio|domicilios|didi food|uber eats|ifood|delivery|envio)\b/, 'Domicilios', 'wants'],
+      [/\b(helado|snack|snacks|dulce|palomitas|postre|galleta|empanada|mecato|bebida|gaseosa|cerveza|jugo|agua)\b/, 'Snacks', 'wants'],
+      [/\b(almuerzo|cena|desayuno|restaurante|cine|salida|salidas|bar|pizza|hamburguesa|corrientazo|comida|sushi|tacos)\b/, 'Salidas', 'wants'],
+      [/\b(mercado|supermercado|d1|ara|exito|jumbo|carulla|frutas|verduras|plaza|aseo|tienda)\b/, 'Mercado', 'needs'],
+      [/\b(arriendo|alquiler|administracion|hipoteca|vivienda|apartamento)\b/, 'Vivienda', 'needs'],
+      [/\b(luz|energia|gas|internet|servicios|celular|movil|claro|movistar|etb|tigo|factura)\b/, 'Servicios', 'needs'],
+      [/\b(uber|taxi|transmilenio|metro|bus|gasolina|parqueadero|peaje|transporte|didi|indriver|pasaje)\b/, 'Transporte', 'needs'],
+      [/\b(netflix|spotify|cloud|chatgpt|icloud|youtube|amazon|prime|suscripcion|software|app|plan)\b/, 'Suscripciones', 'wants'],
+      [/\b(ropa|zapatos|peluqueria|barberia|gimnasio|gym|regalo|cuidado|belleza)\b/, 'Estilo de vida', 'wants'],
+      [/\b(farmacia|drogueria|medico|salud|eps|odontologo|medicina|pastillas)\b/, 'Salud', 'needs'],
+    ];
+    for (const [rx, cat, bucket] of rules) {
+      if (rx.test(textNorm)) return { type: 'expense', category: cat, bucket };
+    }
+    return { type: 'expense', category: 'General', bucket: 'wants' };
+  }
+
+  function parseAmountAndCurrency(segment) {
+    let cur = 'COP';
+    const segNorm = stripAccents(segment);
+    if (/(us\$|\busd\b|\bdolar(?:es)?\b)/.test(segNorm)) cur = 'USD';
+    else if (/(r\$|\bbrl\b|\breal(?:es)?\b)/.test(segNorm)) cur = 'BRL';
+
+    const rx = /(?:us\$|r\$|\$)?\s*(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(k|mil|m)?\b/gi;
+    const matches = Array.from(segment.matchAll(rx));
+    if (!matches.length) return { amount: null, currency: cur, cleaned: segment };
+    const m = matches[matches.length - 1];
+    const rawNum = m[1];
+    const suffix = String(m[2] || '').toLowerCase();
+    let val = 0;
+    if (suffix === 'k' || suffix === 'mil') val = Number(rawNum.replace(',', '.')) * 1000.0;
+    else if (suffix === 'm') val = Number(rawNum.replace(',', '.')) * 1000000.0;
+    else if (/^\d{1,3}(?:\.\d{3})+$/.test(rawNum) || /^\d{1,3}(?:,\d{3})+$/.test(rawNum)) val = Number(rawNum.replace(/[.,]/g, ''));
+    else val = Number(rawNum.replace(',', '.'));
+
+    const cleaned = `${segment.slice(0, m.index)} ${segment.slice(m.index + m[0].length)}`.trim();
+    return { amount: roundTo(val, 2), currency: cur, cleaned };
+  }
+
+  function parseNaturalTransactions(text, config, defaultDate = null) {
+    const raw = String(text || '').trim();
+    if (!raw) return [];
+    const fx = (config && config.fx_rates) || { USD_COP: 3396.0, BRL_COP: 596.5 };
+    const antTh = Number((config && config.ant_expense_threshold_cop) ?? 35000.0);
+    const activeMonth = (config && config.active_month) || '2027-01';
+    const day = String(parseInt((config && config.current_day_of_month) ?? 18, 10) || 18).padStart(2, '0');
+    const txDate = defaultDate || `${activeMonth}-${day}`;
+
+    const globalNorm = stripAccents(raw);
+    let globalScope = null;
+    if (/\b(nuestro|nuestra|comun|compartido|compartida|pareja|ambos|juntos)\b/.test(globalNorm)) globalScope = 'ours';
+    else if (/\b(tuyo|tuya)\b/.test(globalNorm)) globalScope = 'yours';
+    else if (/\b(mio|mia|personal|propio)\b/.test(globalNorm)) globalScope = 'mine';
+
+    const chunks = raw.split(/(?:\s*[;\n]+\s*|\s*,\s+(?=[A-Za-zÁÉÍÓÚÑáéíóúñ$])|\s+(?:y|e|mas|más)\s+|\s+\+\s+)/i);
+    const trailingTags = [];
+    const validChunks = [];
+    for (const ch of chunks) {
+      const s = ch.trim();
+      if (!s) continue;
+      if (/\d/.test(s)) validChunks.push(s);
+      else trailingTags.push(...normalizeTags(null, s));
+    }
+    if (!validChunks.length) return [];
+
+    const segTagsList = validChunks.map((ch) => normalizeTags(null, ch));
+    let sharedTailTags = Array.from(new Set(trailingTags));
+    if (validChunks.length > 1 && segTagsList[segTagsList.length - 1].length > 0 && segTagsList.slice(0, -1).every((st) => st.length === 0)) {
+      sharedTailTags = Array.from(new Set([...sharedTailTags, ...segTagsList[segTagsList.length - 1]]));
+    }
+
+    const results = [];
+    validChunks.forEach((ch, idx) => {
+      const tags = Array.from(new Set([...segTagsList[idx], ...sharedTailTags]));
+      const noTags = ch.replace(/#[A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]+/g, ' ');
+      const { amount, currency, cleaned: withoutNum } = parseAmountAndCurrency(noTags);
+      if (!amount || amount <= 0) return;
+
+      const normSeg = stripAccents(withoutNum);
+      let scope = (config && config.mode) === 'pareja' ? 'ours' : 'mine';
+      if (/\b(nuestro|nuestra|comun|compartido|compartida|pareja|ambos|juntos)\b/.test(normSeg)) scope = 'ours';
+      else if (/\b(tuyo|tuya)\b/.test(normSeg)) scope = 'yours';
+      else if (/\b(mio|mia|personal|propio)\b/.test(normSeg)) scope = 'mine';
+      else if (globalScope) scope = globalScope;
+
+      const payer = (scope === 'yours' || /\b(pago b|pago pareja|ella pago|el pago)\b/.test(normSeg)) ? 'B' : 'A';
+      const { type: txType, category, bucket } = inferCategoryAndType(`${normSeg} ${tags.join(' ')}`);
+
+      let titleClean = withoutNum.replace(/\b(usd|brl|cop|pesos|peso|dolares|dólares|dolar|dólar|reales|real|nuestro|nuestra|comun|común|compartido|compartida|pareja|ambos|juntos|mio|mío|mia|mía|personal|propio|tuyo|tuya|gaste|gasté|pague|pagué|compre|compré|fui al|fui a|me costo|me costó|costo|costó|por|de|en)\b/gi, ' ');
+      titleClean = titleClean.replace(/[\$:,;\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const title = titleClean ? (titleClean.charAt(0).toUpperCase() + titleClean.slice(1)) : category;
+
+      const amountCop = toCop(amount, currency, fx);
+      const isAnt = detectAntExpense(txType, amountCop, bucket, category, antTh);
+      results.push({
+        date: txDate, type: txType, title, amount, currency, amount_cop: amountCop,
+        brl_equiv: fromCop(amountCop, 'BRL', fx), category, emoji: getCategoryEmoji(category),
+        bucket: txType === 'saving' ? 'savings' : bucket, scope, payer,
+        is_ant_expense: isAnt, recurring: false, tags, notes: 'Captura rápida natural',
+      });
+    });
+    return results;
+  }
+
+  function applyRecurringTemplates(config, transactions, month) {
+    const templates = (config && config.recurring_templates) || [];
+    const fx = (config && config.fx_rates) || { USD_COP: 3396.0, BRL_COP: 596.5 };
+    const antTh = Number((config && config.ant_expense_threshold_cop) ?? 35000.0);
+    const dayLimit = parseInt((config && config.current_day_of_month) ?? 18, 10) || 18;
+    const maxDay = daysInMonthOf(month);
+
+    const monthTxs = (transactions || []).filter((t) => String(t.date || '').startsWith(month));
+    const existingIds = new Set(monthTxs.map((t) => t.id));
+    const existingKeys = new Set(monthTxs.map((t) => `${String(t.title || '').trim().toLowerCase()}|${t.type}`));
+
+    const created = [];
+    for (const tpl of templates) {
+      if (tpl.active === false) continue;
+      const tplDay = Math.min(maxDay, Math.max(1, parseInt(tpl.day_of_month || 1, 10)));
+      if (tplDay > dayLimit) continue;
+      const recTxId = `tx_auto_${tpl.id || 'rec'}_${String(month).replace('-', '')}`;
+      const key = `${String(tpl.title || '').trim().toLowerCase()}|${tpl.type || 'expense'}`;
+      if (existingIds.has(recTxId) || existingKeys.has(key)) continue;
+      const amount = Number(tpl.amount || 0);
+      if (amount <= 0) continue;
+      const currency = String(tpl.currency || 'COP').toUpperCase();
+      const amountCop = toCop(amount, currency, fx);
+      const txType = String(tpl.type || 'expense');
+      const category = String(tpl.category || 'General');
+      const bucket = txType === 'saving' ? 'savings' : String(tpl.bucket || 'needs');
+      created.push({
+        id: recTxId, date: `${month}-${String(tplDay).padStart(2, '0')}`, type: txType,
+        title: String(tpl.title || 'Recurrente').trim(), amount: roundTo(amount, 2), currency, amount_cop: amountCop,
+        category, bucket, scope: String(tpl.scope || 'ours'), payer: String(tpl.payer || 'A'),
+        is_ant_expense: detectAntExpense(txType, amountCop, bucket, category, antTh),
+        recurring: true, tags: normalizeTags(tpl.tags || ['recurrente']),
+        notes: `Auto-agendado día ${tplDay} (${tpl.id || 'rec'})`,
+      });
+      existingIds.add(recTxId);
+      existingKeys.add(key);
+    }
+    return created;
+  }
+
+  function answerFinanceQuestion(question, config, transactions, goals, settlements, month, modeOverride = null) {
+    const qRaw = String(question || '').trim();
+    const q = stripAccents(qRaw);
+    const mode = modeOverride || (config && config.mode) || 'pareja';
+    const fx = (config && config.fx_rates) || { USD_COP: 3396.0, BRL_COP: 596.5 };
+    const summary = computeSummary(config, transactions, goals, month, mode);
+    const couple = computeCoupleSettlement(config, transactions, settlements, month);
+    const evalGoals = evaluateGoals(goals, config, month);
+    const catBudgets = computeCategoryBudgets(config, transactions, month, mode);
+    let monthTxs = (transactions || []).filter((t) => String(t.date || '').startsWith(month));
+    if (mode === 'individual') monthTxs = monthTxs.filter((t) => t.payer === 'A');
+
+    const suggested = [
+      '¿Cuánto llevo en gastos hormiga?',
+      '¿Quién le debe a quién este mes?',
+      '¿Cómo va el Viaje Brasil 2027?',
+      '¿Cuánto puedo gastar hoy?',
+      '¿Cuánto gasté con #nu?',
+    ];
+
+    const hashTags = normalizeTags(null, qRaw);
+    if (hashTags.length > 0) {
+      const tag = hashTags[0];
+      const matched = monthTxs.filter((t) => normalizeTags(t.tags || []).includes(tag));
+      const totalTag = roundTo(matched.reduce((a, t) => a + Number(t.amount_cop || 0), 0), 2);
+      const brlTag = fromCop(totalTag, 'BRL', fx);
+      const answer = matched.length
+        ? `Con #${tag} registras ${matched.length} movimiento(s) en ${month} por un total de $${fmtIntComma(totalTag)} COP (≈ R$${brlTag.toFixed(1)} BRL). Principales: ${matched.slice(0, 4).map((t) => `${t.title} ($${fmtIntComma(t.amount_cop)})`).join(', ')}.`
+        : `No encontré movimientos con #${tag} en ${month}. Prueba con #nu, #bancolombia, #efectivo o #quincena.`;
+      return { question: qRaw, answer, highlights: [`Tag: #${tag}`, `Total: $${fmtIntComma(totalTag)} COP`, `Movimientos: ${matched.length}`], suggested_questions: suggested, engine: 'local-deterministic' };
+    }
+
+    if (['hormiga', 'micro', 'fuga', 'cafe', 'domicilio', 'snack'].some((w) => q.includes(w))) {
+      const ant = summary.ant_expenses;
+      const antList = monthTxs.filter((t) => t.is_ant_expense).sort((a, b) => Number(b.amount_cop) - Number(a.amount_cop));
+      const topTxt = antList.slice(0, 3).map((t) => `${getCategoryEmoji(t.category)} ${t.title} ($${fmtIntComma(t.amount_cop)})`).join(', ');
+      const tail = topTxt ? `Mayores fugas: ${topTxt}.` : '¡Excelente control este mes!';
+      const answer = `En ${month} acumulas ${ant.count} gastos hormiga por $${fmtIntComma(ant.month_cop)} COP (${ant.pct_income}% de tus ingresos). Anualizados son $${fmtIntComma(ant.annual_cop)} COP (≈ R$${fmtIntComma(ant.annual_brl)} BRL para tu Viaje Brasil 2027). ${tail}`;
+      return { question: qRaw, answer, highlights: [`Mes: $${fmtIntComma(ant.month_cop)} COP`, `Anual: $${fmtIntComma(ant.annual_cop)} COP`, `Brasil 2027: R$${fmtIntComma(ant.annual_brl)} BRL`], suggested_questions: suggested, engine: 'local-deterministic' };
+    }
+
+    if (['pareja', 'debe', 'debo', 'money date', 'saldar', 'nuestro', 'proporcional', '50/50'].some((w) => q.includes(w))) {
+      const act = couple.active;
+      const mA = couple.members.A.name;
+      const mB = couple.members.B.name;
+      const extraTr = !act.is_settled ? ` ($${fmtIntComma(act.transfer_cop)} COP).` : '.';
+      const answer = `En modelo ${act.label} (${act.peso_a_pct}% ${mA} / ${act.peso_b_pct}% ${mB}), los gastos comunes ('Nuestro') suman $${fmtIntComma(couple.total_shared_expenses_cop)} COP (${couple.shared_count} gastos). ${mA} pagó $${fmtIntComma(act.pagado_real_a)} y ${mB} pagó $${fmtIntComma(act.pagado_real_b)}. Estado: ${act.summary}${extraTr}`;
+      return { question: qRaw, answer, highlights: [`Común: $${fmtIntComma(couple.total_shared_expenses_cop)} COP`, `Transferencia: $${fmtIntComma(act.transfer_cop)} COP`, `Consenso ≥300k: ${couple.consensus_flagged.length}`], suggested_questions: suggested, engine: 'local-deterministic' };
+    }
+
+    if (['brasil', 'viaje', 'meta', 'metas', 'bolsillo', 'emergencia', 'ahorr'].some((w) => q.includes(w))) {
+      const brasil = evalGoals.find((g) => stripAccents(g.name).includes('brasil'));
+      const parts = [];
+      if (brasil) {
+        parts.push(`🇧🇷 ${brasil.name}: llevas ${brasil.progress_pct}% ($${fmtIntComma(brasil.current_amount_cop)} COP / R$${fmtIntComma(brasil.current_in_goal_currency)} de R$${fmtIntComma(brasil.target_amount)} BRL). Faltan R$${fmtIntComma(brasil.remaining_brl)} BRL en ${brasil.months_remaining} meses.`);
+      }
+      parts.push(`🛡️ Fondo de Emergencia: ${summary.emergency_months_coverage} meses de cobertura ($${fmtIntComma(summary.emergency_fund_cop)} COP, meta ${summary.emergency_target_months}m). Tasa de ahorro del mes: ${summary.saving_rate_pct}%.`);
+      const highlights = [`Ahorro mes: ${summary.saving_rate_pct}%`, `Emergencia: ${summary.emergency_months_coverage}m`];
+      if (brasil) highlights.push(`Brasil 2027: ${brasil.progress_pct}%`);
+      return { question: qRaw, answer: parts.join(' '), highlights, suggested_questions: suggested, engine: 'local-deterministic' };
+    }
+
+    if (['hoy', 'puedo gastar', 'safe', 'libre', 'disponible', 'rollover', '50/30/20', 'presupuesto'].some((w) => q.includes(w))) {
+      const remWants = Math.max(0.0, summary.effective_wants_budget_cop - summary.wants_cop);
+      const brlRem = fromCop(remWants, 'BRL', fx);
+      const rollTxt = summary.rollover_enabled ? `Incluye +$${fmtIntComma(summary.rollover_cop)} COP de Rollover mensual.` : 'Modo Mes Limpio activo (sin rollover).';
+      const answer = `Tu Safe-to-Spend diario es $${fmtIntComma(summary.safe_to_spend_daily_cop)} COP/día para los ${summary.days_remaining} días restantes. Te quedan $${fmtIntComma(remWants)} COP en Deseos (≈ R$${fmtIntComma(brlRem)} BRL) y tu Dinero Libre Real post-fijos es $${fmtIntComma(summary.free_money_cop)} COP. ${rollTxt}`;
+      return { question: qRaw, answer, highlights: [`Hoy: $${fmtIntComma(summary.safe_to_spend_daily_cop)} COP/día`, `Deseos rest.: $${fmtIntComma(remWants)} COP`, `Libre: $${fmtIntComma(summary.free_money_cop)} COP`], suggested_questions: suggested, engine: 'local-deterministic' };
+    }
+
+    for (const b of catBudgets) {
+      if (q.includes(stripAccents(b.category))) {
+        const bTail = b.budget_cop > 0 ? ` de un tope de $${fmtIntComma(b.budget_cop)} COP (${b.pct}%). Te quedan $${fmtIntComma(b.remaining_cop)} COP.` : ' (sin tope asignado).';
+        const answer = `${b.emoji} ${b.category}: has gastado $${fmtIntComma(b.spent_cop)} COP en ${month}${bTail}`;
+        return { question: qRaw, answer, highlights: [`${b.emoji} ${b.category}`, `Gastado: $${fmtIntComma(b.spent_cop)} COP`, `Uso: ${b.pct}%`], suggested_questions: suggested, engine: 'local-deterministic' };
+      }
+    }
+
+    const topCat = catBudgets[0];
+    const topTxt = topCat ? `Tu categoría más presionada es ${topCat.emoji} ${topCat.category} (${topCat.pct}%).` : '';
+    const answer = `Resumen ${month} (${mode}): Ingresos $${fmtIntComma(summary.income_cop)} COP, Gastos $${fmtIntComma(summary.total_expenses_cop)} COP y Ahorro $${fmtIntComma(summary.savings_cop)} COP (${summary.saving_rate_pct}%). Safe-to-Spend: $${fmtIntComma(summary.safe_to_spend_daily_cop)} COP/día. ${topTxt}`;
+    return { question: qRaw, answer, highlights: [`Ahorro: ${summary.saving_rate_pct}%`, `Safe/día: $${fmtIntComma(summary.safe_to_spend_daily_cop)} COP`, `Hormiga: $${fmtIntComma(summary.ant_expenses.month_cop)} COP`], suggested_questions: suggested, engine: 'local-deterministic' };
+  }
+
+  function buildCoupleSyncPackage(config, transactions, month = null) {
+    const ours = (transactions || []).filter((t) => t.scope === 'ours' && (!month || String(t.date || '').startsWith(month)));
+    return {
+      schema: 'finanzas2027_couple_sync_v1',
+      month: month || (config && config.active_month) || '2027-01',
+      exported_at: new Date().toISOString().slice(0, 10),
+      members: ((config && config.members) || []).map((m) => ({ id: m.id, name: m.name })),
+      transactions: ours,
+    };
+  }
+
+  function mergeCoupleSyncPackage(existingTxs, pkg, config) {
+    const incoming = (pkg && Array.isArray(pkg.transactions)) ? pkg.transactions : [];
+    const fx = (config && config.fx_rates) || { USD_COP: 3396.0, BRL_COP: 596.5 };
+    const antTh = Number((config && config.ant_expense_threshold_cop) ?? 35000.0);
+    const existingIds = new Set((existingTxs || []).map((t) => t.id));
+    const existingSigs = new Set((existingTxs || []).map((t) => `${t.date}|${String(t.title || '').trim().toLowerCase()}|${roundTo(t.amount, 2)}|${t.payer}`));
+    const added = [];
+    let skipped = 0;
+    for (const raw of incoming) {
+      if (String(raw.scope) !== 'ours') { skipped += 1; continue; }
+      const amount = roundTo(Number(raw.amount || 0), 2);
+      const payer = ['A', 'B'].includes(String(raw.payer)) ? String(raw.payer) : 'B';
+      const sig = `${raw.date}|${String(raw.title || '').trim().toLowerCase()}|${amount}|${payer}`;
+      if (existingIds.has(raw.id) || existingSigs.has(sig) || amount <= 0) { skipped += 1; continue; }
+      const currency = String(raw.currency || 'COP').toUpperCase();
+      const amountCop = toCop(amount, currency, fx);
+      const txType = String(raw.type || 'expense');
+      const bucket = txType === 'saving' ? 'savings' : String(raw.bucket || 'needs');
+      const category = String(raw.category || 'General').trim() || 'General';
+      const norm = {
+        id: String(raw.id || `tx_sync_${added.length + 1}`),
+        date: String(raw.date || new Date().toISOString().slice(0, 10)),
+        type: txType, title: String(raw.title || 'Gasto común').trim(), amount, currency, amount_cop: amountCop,
+        category, bucket, scope: 'ours', payer,
+        is_ant_expense: detectAntExpense(txType, amountCop, bucket, category, antTh),
+        recurring: Boolean(raw.recurring), tags: normalizeTags(raw.tags || ['sync']),
+        notes: String(raw.notes || 'Importado por Sync Pareja').trim(),
+      };
+      added.push(norm);
+      existingIds.add(norm.id);
+      existingSigs.add(sig);
+    }
+    return { added, added_count: added.length, skipped_count: skipped };
+  }
+
   const engineApi = {
     RULE_PRESETS,
     COLOMBIA_YIELD_PRESETS,
+    CATEGORY_CATALOG,
+    SUGGESTED_TAGS,
     UVT_2026_COP,
     GMF_EXEMPT_UVT,
     GMF_EXEMPT_MONTHLY_COP,
@@ -559,13 +994,21 @@
     roundTo,
     toCop,
     fromCop,
+    getCategoryEmoji,
+    normalizeTags,
     detectAntExpense,
     simulateColombiaYield,
     evaluateGoals,
     computeCoupleSettlement,
     computeSummary,
+    computeCategoryBudgets,
     computeAlerts,
     computeCashflowProjection,
+    parseNaturalTransactions,
+    applyRecurringTemplates,
+    answerFinanceQuestion,
+    buildCoupleSyncPackage,
+    mergeCoupleSyncPackage,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

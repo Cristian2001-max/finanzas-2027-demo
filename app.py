@@ -16,15 +16,24 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from finance_engine import (
+    CATEGORY_CATALOG,
     COLOMBIA_YIELD_PRESETS,
     GMF_EXEMPT_MONTHLY_COP,
     RULE_PRESETS,
+    SUGGESTED_TAGS,
+    answer_finance_question,
+    apply_recurring_templates,
+    build_couple_sync_package,
     compute_alerts,
     compute_cashflow_projection,
+    compute_category_budgets,
     compute_couple_settlement,
     compute_summary,
     detect_ant_expense,
     evaluate_goals,
+    merge_couple_sync_package,
+    normalize_tags,
+    parse_natural_transactions,
     simulate_colombia_yield,
     to_cop,
 )
@@ -61,7 +70,23 @@ class TransactionIn(BaseModel):
     payer: str = Field(default="A", pattern="^(A|B)$")
     is_ant_expense: bool | None = None
     recurring: bool = False
+    tags: list[str] = Field(default_factory=list)
     notes: str = ""
+
+
+class ParseIn(BaseModel):
+    text: str
+    date: str | None = None
+
+
+class BatchTransactionsIn(BaseModel):
+    items: list[TransactionIn]
+
+
+class AiInsightIn(BaseModel):
+    question: str
+    month: str | None = None
+    mode: str | None = None
 
 
 class GoalIn(BaseModel):
@@ -106,14 +131,18 @@ def _build_dashboard(month: str | None = None, mode: str | None = None) -> dict[
 
     couple = compute_couple_settlement(config, txs, settlements, active_month)
     summary = compute_summary(config, txs, goals, active_month, mode_override=active_mode)
+    cat_budgets = compute_category_budgets(config, txs, active_month, mode_override=active_mode)
     eval_goals = evaluate_goals(goals, config, active_month)
-    alerts = compute_alerts(config, summary, couple, eval_goals)
+    alerts = compute_alerts(config, summary, couple, eval_goals, category_budgets=cat_budgets)
     cashflow = compute_cashflow_projection(config, summary, goals)
+    all_tags = sorted({tag for t in txs for tag in (t.get("tags") or [])})
     return {
         "config": config,
         "summary": summary,
         "couple": couple,
         "goals": eval_goals,
+        "category_budgets": cat_budgets,
+        "all_tags": all_tags,
         "alerts": alerts,
         "cashflow": cashflow,
         "transactions": txs,
@@ -122,6 +151,8 @@ def _build_dashboard(month: str | None = None, mode: str | None = None) -> dict[
             "rule_presets": RULE_PRESETS,
             "yield_presets": COLOMBIA_YIELD_PRESETS,
             "gmf_exempt_monthly_cop": GMF_EXEMPT_MONTHLY_COP,
+            "category_catalog": CATEGORY_CATALOG,
+            "suggested_tags": SUGGESTED_TAGS,
         },
     }
 
@@ -132,6 +163,22 @@ def root() -> FileResponse:
     if not index_file.exists():
         raise HTTPException(status_code=404, detail="Frontend index.html no encontrado")
     return FileResponse(str(index_file))
+
+
+@app.get("/manifest.json")
+def manifest_file() -> FileResponse:
+    mf = BASE_DIR / "manifest.json"
+    if not mf.exists():
+        raise HTTPException(status_code=404, detail="manifest.json no encontrado")
+    return FileResponse(str(mf), media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def sw_file() -> FileResponse:
+    sf = BASE_DIR / "sw.js"
+    if not sf.exists():
+        raise HTTPException(status_code=404, detail="sw.js no encontrado")
+    return FileResponse(str(sf), media_type="application/javascript")
 
 
 @app.get("/api/health")
@@ -152,6 +199,8 @@ def update_config(payload: dict[str, Any]) -> dict[str, Any]:
             cfg.setdefault("fx_rates", {}).update(val)
         elif key == "rule_split" and isinstance(val, dict):
             cfg.setdefault("rule_split", {}).update(val)
+        elif key == "category_budgets_cop" and isinstance(val, dict):
+            cfg.setdefault("category_budgets_cop", {}).update(val)
         else:
             cfg[key] = val
     if payload.get("rule_preset") in RULE_PRESETS:
@@ -189,10 +238,52 @@ def create_transaction(item: TransactionIn) -> dict[str, Any]:
         "payer": item.payer,
         "is_ant_expense": bool(is_ant),
         "recurring": bool(item.recurring),
+        "tags": normalize_tags(item.tags, f"{item.title} {item.notes}"),
         "notes": item.notes.strip(),
     }
     storage.upsert_transaction(tx)
     return {"transaction": tx, "dashboard": _build_dashboard()}
+
+
+@app.post("/api/transactions/parse")
+def parse_transactions(body: ParseIn) -> dict[str, Any]:
+    cfg = storage.get_config()
+    items = parse_natural_transactions(body.text, cfg, default_date=body.date)
+    return {"items": items, "count": len(items)}
+
+
+@app.post("/api/transactions/batch")
+def create_transactions_batch(body: BatchTransactionsIn) -> dict[str, Any]:
+    cfg = storage.get_config()
+    saved: list[dict[str, Any]] = []
+    for item in body.items:
+        tx_id = item.id or f"tx_{uuid.uuid4().hex[:8]}"
+        amount_cop = to_cop(item.amount, item.currency, cfg.get("fx_rates", {}))
+        is_ant = item.is_ant_expense
+        if is_ant is None:
+            is_ant = detect_ant_expense(
+                item.type, amount_cop, item.bucket, item.category, cfg.get("ant_expense_threshold_cop", 35000.0)
+            )
+        tx = {
+            "id": tx_id,
+            "date": item.date,
+            "type": item.type,
+            "title": item.title.strip(),
+            "amount": round(item.amount, 2),
+            "currency": item.currency,
+            "amount_cop": amount_cop,
+            "category": item.category.strip() or "General",
+            "bucket": "savings" if item.type == "saving" else item.bucket,
+            "scope": item.scope,
+            "payer": item.payer,
+            "is_ant_expense": bool(is_ant),
+            "recurring": bool(item.recurring),
+            "tags": normalize_tags(item.tags, f"{item.title} {item.notes}"),
+            "notes": item.notes.strip(),
+        }
+        storage.upsert_transaction(tx)
+        saved.append(tx)
+    return {"transactions": saved, "count": len(saved), "dashboard": _build_dashboard()}
 
 
 @app.put("/api/transactions/{tx_id}")
@@ -329,6 +420,50 @@ def import_json(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="JSON inválido: faltan campos config/transactions")
     storage.import_state(payload)
     return {"status": "imported", "dashboard": _build_dashboard()}
+
+
+@app.post("/api/recurring/run")
+def run_recurring(month: str | None = None) -> dict[str, Any]:
+    cfg = storage.get_config()
+    active_month = month or cfg.get("active_month", "2027-01")
+    created = apply_recurring_templates(cfg, storage.list_transactions(), active_month)
+    for tx in created:
+        storage.upsert_transaction(tx)
+    return {"created": created, "created_count": len(created), "dashboard": _build_dashboard(month=active_month)}
+
+
+@app.post("/api/ai-insights")
+def ai_insights(body: AiInsightIn) -> dict[str, Any]:
+    cfg = storage.get_config()
+    active_month = body.month or cfg.get("active_month", "2027-01")
+    return answer_finance_question(
+        body.question,
+        cfg,
+        storage.list_transactions(),
+        storage.list_goals(),
+        storage.list_settlements(),
+        active_month,
+        mode_override=body.mode,
+    )
+
+
+@app.get("/api/couple/sync-export")
+def couple_sync_export(month: str | None = None) -> dict[str, Any]:
+    cfg = storage.get_config()
+    return build_couple_sync_package(cfg, storage.list_transactions(), month=month)
+
+
+@app.post("/api/couple/sync-import")
+def couple_sync_import(payload: dict[str, Any]) -> dict[str, Any]:
+    cfg = storage.get_config()
+    res = merge_couple_sync_package(storage.list_transactions(), payload, cfg)
+    for tx in res["added"]:
+        storage.upsert_transaction(tx)
+    return {
+        "added_count": res["added_count"],
+        "skipped_count": res["skipped_count"],
+        "dashboard": _build_dashboard(),
+    }
 
 
 @app.post("/api/reset-demo")

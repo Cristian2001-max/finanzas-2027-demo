@@ -158,3 +158,135 @@ def test_fastapi_endpoints_end_to_end(tmp_path: Path, monkeypatch: pytest.Monkey
     assert client.get("/api/export/json").status_code == 200
     assert "id,date,type" in client.get("/api/export/csv").text
     assert client.post("/api/reset-demo").status_code == 200
+
+
+def test_natural_parser_multi_tx_currencies_tags_and_ant() -> None:
+    from finance_engine import parse_natural_transactions
+
+    seed = get_demo_seed()
+    cfg = seed["config"]
+    # Frase multi-gasto estilo MonAi con #hashtag y ámbito global al final
+    items = parse_natural_transactions("Almuerzo 28000 y café 7000 #efectivo nuestro", cfg)
+    assert len(items) == 2
+    assert items[0]["amount"] == 28000.0
+    assert items[0]["currency"] == "COP"
+    assert items[0]["scope"] == "ours"
+    assert "efectivo" in items[0]["tags"]
+    assert items[0]["is_ant_expense"] is True
+    assert items[1]["category"] == "Cafetería"
+    assert items[1]["emoji"] == "☕"
+    assert items[1]["amount"] == 7000.0
+    assert items[1]["scope"] == "ours"
+    assert "efectivo" in items[1]["tags"]
+
+    # Multi-moneda USD + BRL + notación k
+    items_fx = parse_natural_transactions("Uber 18.5k #nu mío, Cena 45 usd nuestro y helado 30 brl #brasil2027", cfg)
+    assert len(items_fx) == 3
+    assert items_fx[0]["amount"] == 18500.0 and items_fx[0]["category"] == "Transporte" and items_fx[0]["scope"] == "mine"
+    assert items_fx[1]["currency"] == "USD" and items_fx[1]["amount_cop"] == pytest.approx(45 * 3396.0, abs=1.0)
+    assert items_fx[2]["currency"] == "BRL" and items_fx[2]["amount_cop"] == pytest.approx(30 * 596.5, abs=1.0)
+    assert "brasil2027" in items_fx[2]["tags"]
+
+
+def test_rollover_vs_clean_month_category_budgets_and_recurring() -> None:
+    from finance_engine import apply_recurring_templates, compute_category_budgets
+
+    seed = get_demo_seed()
+    cfg = seed["config"]
+    txs = seed["transactions"]
+    goals = seed["goals"]
+
+    # Mes Limpio por defecto: rollover = 0
+    s_clean = compute_summary(cfg, txs, goals, "2027-01")
+    assert s_clean["rollover_enabled"] is False
+    assert s_clean["rollover_cop"] == 0.0
+
+    # Activar Rollover mensual suma el sobrante al presupuesto efectivo y Safe-to-Spend
+    cfg_roll = {**cfg, "rollover_enabled": True, "rollover_carry_cop": 280000.0}
+    s_roll = compute_summary(cfg_roll, txs, goals, "2027-01")
+    assert s_roll["rollover_enabled"] is True
+    assert s_roll["rollover_cop"] == 280000.0
+    assert s_roll["safe_to_spend_daily_cop"] > s_clean["safe_to_spend_daily_cop"]
+
+    # Presupuestos por categoría con umbrales 75% / 90% / 100%
+    cat_budgets = compute_category_budgets(cfg, txs, "2027-01")
+    by_cat = {b["category"]: b for b in cat_budgets}
+    # Vivienda 1.85M / 1.9M = 97.4% -> critical (>=90%)
+    assert by_cat["Vivienda"]["status"] == "critical"
+    assert by_cat["Vivienda"]["emoji"] == "🏠"
+    # Cafetería 39k / 50k = 78% -> warning (>=75%)
+    assert by_cat["Cafetería"]["status"] == "warning"
+    # Exceder Cafetería (>=100%)
+    cfg_over = {**cfg, "category_budgets_cop": {**cfg["category_budgets_cop"], "Cafetería": 30000.0}}
+    by_cat_over = {b["category"]: b for b in compute_category_budgets(cfg_over, txs, "2027-01")}
+    assert by_cat_over["Cafetería"]["status"] == "exceeded"
+
+    # Recurrentes auto-agendadas: día 18 no crea la del día 20; día 22 sí la crea una sola vez
+    assert apply_recurring_templates(cfg, txs, "2027-01") == []
+    cfg_d22 = {**cfg, "current_day_of_month": 22}
+    created = apply_recurring_templates(cfg_d22, txs, "2027-01")
+    assert len(created) == 1
+    assert created[0]["id"] == "tx_auto_rec_cloud_20_202701"
+    # Idempotencia: segunda corrida con la tx ya añadida no duplica
+    assert apply_recurring_templates(cfg_d22, txs + created, "2027-01") == []
+
+
+def test_fastapi_monai_features_tags_ai_insights_and_couple_sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db_file = tmp_path / "test_monai.db"
+    monkeypatch.setenv("FINANZAS_2027_DB", str(db_file))
+    import app as app_mod
+    from storage import FinanceStorage
+
+    app_mod.storage = FinanceStorage(db_file)
+    client = TestClient(app_mod.app)
+
+    # PWA manifest y sw.js servidos
+    assert client.get("/manifest.json").status_code == 200
+    assert client.get("/sw.js").status_code == 200
+
+    # Parse natural + batch save con tags
+    r_parse = client.post("/api/transactions/parse", json={"text": "Almuerzo 28000 y café 7000 #efectivo nuestro"})
+    assert r_parse.status_code == 200
+    parsed_items = r_parse.json()["items"]
+    assert len(parsed_items) == 2
+
+    r_batch = client.post("/api/transactions/batch", json={"items": parsed_items})
+    assert r_batch.status_code == 200
+    assert r_batch.json()["count"] == 2
+    assert "efectivo" in r_batch.json()["dashboard"]["all_tags"]
+
+    # Endpoint /api/ai-insights para hormiga, pareja, metas y #hashtag
+    r_ai_ant = client.post("/api/ai-insights", json={"question": "¿Cuánto llevo en gastos hormiga?"})
+    assert r_ai_ant.status_code == 200
+    assert "BRL" in r_ai_ant.json()["answer"]
+
+    r_ai_couple = client.post("/api/ai-insights", json={"question": "¿Quién le debe a quién en pareja?"})
+    assert r_ai_couple.status_code == 200
+    assert "Nuestro" in r_ai_couple.json()["answer"]
+
+    r_ai_tag = client.post("/api/ai-insights", json={"question": "¿Cuánto gasté con #nu?"})
+    assert r_ai_tag.status_code == 200
+    assert "#nu" in r_ai_tag.json()["answer"]
+
+    # Sync ligero en pareja: exporta solo 'ours' e importa sin duplicar ni tocar privados
+    pkg = client.get("/api/couple/sync-export").json()
+    assert all(t["scope"] == "ours" for t in pkg["transactions"])
+    pkg_new = {
+        "schema": "finanzas2027_couple_sync_v1",
+        "transactions": [
+            {
+                "id": "tx_partner_99", "date": "2027-01-18", "type": "expense", "title": "Farmacia hogar",
+                "amount": 48000, "currency": "COP", "category": "Salud", "bucket": "needs",
+                "scope": "ours", "payer": "B", "tags": ["efectivo"],
+            },
+            {
+                "id": "tx_private_ignored", "date": "2027-01-18", "type": "expense", "title": "Privado B",
+                "amount": 90000, "currency": "COP", "category": "Salidas", "bucket": "wants",
+                "scope": "yours", "payer": "B",
+            },
+        ],
+    }
+    r_sync = client.post("/api/couple/sync-import", json=pkg_new)
+    assert r_sync.status_code == 200
+    assert r_sync.json()["added_count"] == 1
+    assert r_sync.json()["skipped_count"] == 1

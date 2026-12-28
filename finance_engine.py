@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import calendar
+import re
+import unicodedata
 from datetime import date
 from typing import Any
 
@@ -24,6 +26,77 @@ UVT_2026_COP = 49799.0
 GMF_EXEMPT_UVT = 350
 GMF_EXEMPT_MONTHLY_COP = round(UVT_2026_COP * GMF_EXEMPT_UVT, 2)
 WITHHOLDING_TAX_YIELD = 0.07
+
+CATEGORY_CATALOG: dict[str, dict[str, str]] = {
+    "Salario": {"emoji": "💰", "bucket": "needs"},
+    "Vivienda": {"emoji": "🏠", "bucket": "needs"},
+    "Servicios": {"emoji": "💡", "bucket": "needs"},
+    "Mercado": {"emoji": "🥑", "bucket": "needs"},
+    "Transporte": {"emoji": "🚗", "bucket": "needs"},
+    "Salud": {"emoji": "🩺", "bucket": "needs"},
+    "Cafetería": {"emoji": "☕", "bucket": "wants"},
+    "Domicilios": {"emoji": "🛵", "bucket": "wants"},
+    "Snacks": {"emoji": "🍦", "bucket": "wants"},
+    "Salidas": {"emoji": "🍔", "bucket": "wants"},
+    "Suscripciones": {"emoji": "💻", "bucket": "wants"},
+    "Estilo de vida": {"emoji": "💎", "bucket": "wants"},
+    "Meta Brasil 2027": {"emoji": "🇧🇷", "bucket": "savings"},
+    "Fondo Emergencia": {"emoji": "🛡️", "bucket": "savings"},
+    "Reserva USD": {"emoji": "💵", "bucket": "savings"},
+    "General": {"emoji": "🏷️", "bucket": "wants"},
+}
+
+SUGGESTED_TAGS: list[str] = ["nu", "bancolombia", "efectivo", "quincena", "brasil2027", "hogar", "pareja", "rappi"]
+
+
+def _strip_accents(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", str(text or "")) if unicodedata.category(c) != "Mn").lower()
+
+
+def get_category_emoji(category: str) -> str:
+    cat = str(category or "General").strip()
+    if cat in CATEGORY_CATALOG:
+        return CATEGORY_CATALOG[cat]["emoji"]
+    low = _strip_accents(cat)
+    for k, meta in CATEGORY_CATALOG.items():
+        if _strip_accents(k) == low:
+            return meta["emoji"]
+    if "cafe" in low:
+        return "☕"
+    if "domicil" in low or "rappi" in low:
+        return "🛵"
+    if "merc" in low or "super" in low:
+        return "🥑"
+    if "brasil" in low or "viaje" in low:
+        return "🇧🇷"
+    if "emergen" in low:
+        return "🛡️"
+    if "usd" in low or "dolar" in low:
+        return "💵"
+    if "salid" in low or "restaur" in low or "comid" in low:
+        return "🍔"
+    if "transp" in low or "uber" in low:
+        return "🚗"
+    return "🏷️"
+
+
+def normalize_tags(tags: list[str] | str | None, extra_text: str = "") -> list[str]:
+    raw_items: list[str] = []
+    if isinstance(tags, str):
+        raw_items.extend(re.findall(r"#([A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]+)", tags))
+        if not raw_items:
+            raw_items.extend([p.strip() for p in re.split(r"[,\s]+", tags) if p.strip()])
+    elif isinstance(tags, list):
+        raw_items.extend([str(t) for t in tags])
+    if extra_text:
+        raw_items.extend(re.findall(r"#([A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]+)", extra_text))
+    cleaned: list[str] = []
+    for item in raw_items:
+        val = _strip_accents(item).lstrip("#").strip()
+        val = re.sub(r"[^a-z0-9_-]", "", val)
+        if val and val not in cleaned:
+            cleaned.append(val)
+    return cleaned
 
 
 def to_cop(amount: float, currency: str, fx_rates: dict[str, float]) -> float:
@@ -317,7 +390,25 @@ def compute_summary(
     wants_budget_cop = round(income_cop * (float(rule.get("wants", 30)) / 100.0), 2)
     needs_budget_cop = round(income_cop * (float(rule.get("needs", 50)) / 100.0), 2)
     savings_budget_cop = round(income_cop * (float(rule.get("savings", 20)) / 100.0), 2)
-    safe_to_spend_daily_cop = round(max(0.0, wants_budget_cop - wants_cop) / days_remaining, 2)
+
+    # Mes Limpio (MonAi default) vs. Rollover mensual opcional
+    rollover_enabled = bool(config.get("rollover_enabled", False))
+    rollover_cop = 0.0
+    if rollover_enabled:
+        prev_m = _previous_month(month)
+        prev_txs = [t for t in transactions if str(t.get("date", "")).startswith(prev_m)]
+        if mode == "individual":
+            prev_txs = [t for t in prev_txs if t.get("payer") == "A"]
+        if prev_txs:
+            p_inc = sum(float(t["amount_cop"]) for t in prev_txs if t["type"] == "income")
+            p_exp = sum(float(t["amount_cop"]) for t in prev_txs if t["type"] == "expense")
+            p_sav = sum(float(t["amount_cop"]) for t in prev_txs if t["type"] == "saving")
+            rollover_cop = round(max(0.0, p_inc - p_exp - p_sav), 2)
+        else:
+            rollover_cop = round(max(0.0, float(config.get("rollover_carry_cop", 185000.0))), 2)
+
+    effective_wants_budget_cop = round(wants_budget_cop + rollover_cop, 2)
+    safe_to_spend_daily_cop = round(max(0.0, effective_wants_budget_cop - wants_cop) / days_remaining, 2)
 
     # Fondo de emergencia: suma de metas con 'emergencia' en el nombre
     em_cop = sum(float(g["current_amount_cop"]) for g in goals if "emergencia" in str(g.get("name", "")).lower())
@@ -355,6 +446,9 @@ def compute_summary(
         "free_money_cop": free_money_cop,
         "net_balance_cop": net_balance_cop,
         "saving_rate_pct": saving_rate_pct,
+        "rollover_enabled": rollover_enabled,
+        "rollover_cop": rollover_cop,
+        "effective_wants_budget_cop": effective_wants_budget_cop,
         "safe_to_spend_daily_cop": safe_to_spend_daily_cop,
         "emergency_fund_cop": round(em_cop, 2),
         "emergency_months_coverage": emergency_months,
@@ -385,6 +479,7 @@ def compute_alerts(
     summary: dict[str, Any],
     couple: dict[str, Any],
     evaluated_goals: list[dict[str, Any]],
+    category_budgets: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Evalúa las 6 alertas deterministas del blueprint Finanzas 2027."""
     alerts: list[dict[str, Any]] = []
@@ -463,6 +558,21 @@ def compute_alerts(
             "message": f"Dinero Libre Real del mes: ${summary['free_money_cop']:,.0f} COP · Próximo Money Date el día 28.",
             "action": "Mantén tu racha ética de ahorro semanal.",
         })
+
+    # 7. Alertas preventivas de presupuesto por categoría (75% / 90% / 100%)
+    if category_budgets:
+        hot = [b for b in category_budgets if b.get("status") in ("warning", "critical", "exceeded")]
+        if hot:
+            top_b = hot[0]
+            sev = "danger" if top_b["status"] in ("critical", "exceeded") else "warning"
+            lbl = "Excedido (≥100%)" if top_b["status"] == "exceeded" else ("Crítico (≥90%)" if top_b["status"] == "critical" else "Preventivo (≥75%)")
+            alerts.append({
+                "id": "category_budget",
+                "severity": sev,
+                "title": f"Tope categoría {top_b['emoji']} {top_b['category']}: {lbl}",
+                "message": f"Llevas ${top_b['spent_cop']:,.0f} de ${top_b['budget_cop']:,.0f} COP ({top_b['pct']}%). Te quedan ${top_b['remaining_cop']:,.0f} COP.",
+                "action": "Revisa las barras por categoría en el Dashboard o ajusta el tope mensual.",
+            })
 
     return alerts
 
@@ -545,3 +655,491 @@ def compute_cashflow_projection(
         },
         "months": months_data,
     }
+
+
+def _previous_month(month: str) -> str:
+    try:
+        y, m = [int(x) for x in str(month).split("-")[:2]]
+        if m == 1:
+            return f"{y - 1:04d}-12"
+        return f"{y:04d}-{m - 1:02d}"
+    except Exception:
+        return "2026-12"
+
+
+def compute_category_budgets(
+    config: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    month: str,
+    mode_override: str | None = None,
+) -> list[dict[str, Any]]:
+    """Calcula avance de presupuesto por categoría con alertas preventivas 75%/90%/100%."""
+    mode = mode_override or config.get("mode", "pareja")
+    budgets_cfg = config.get("category_budgets_cop") or {}
+    month_txs = [t for t in transactions if str(t.get("date", "")).startswith(month) and t.get("type") == "expense"]
+    if mode == "individual":
+        month_txs = [t for t in month_txs if t.get("payer") == "A"]
+
+    spent_map: dict[str, float] = {}
+    for t in month_txs:
+        cat = str(t.get("category") or "General").strip() or "General"
+        spent_map[cat] = round(spent_map.get(cat, 0.0) + float(t.get("amount_cop", 0.0)), 2)
+
+    all_cats = list(dict.fromkeys(list(budgets_cfg.keys()) + list(spent_map.keys())))
+    rows: list[dict[str, Any]] = []
+    for cat in all_cats:
+        budget_cop = round(float(budgets_cfg.get(cat, 0.0)), 2)
+        spent_cop = round(float(spent_map.get(cat, 0.0)), 2)
+        if budget_cop <= 0 and spent_cop <= 0:
+            continue
+        pct = round((spent_cop / budget_cop * 100.0), 1) if budget_cop > 0 else 0.0
+        remaining_cop = round(max(0.0, budget_cop - spent_cop), 2) if budget_cop > 0 else 0.0
+        over_cop = round(max(0.0, spent_cop - budget_cop), 2) if budget_cop > 0 else 0.0
+        if budget_cop <= 0:
+            status = "unbudgeted"
+        elif pct >= 100.0:
+            status = "exceeded"
+        elif pct >= 90.0:
+            status = "critical"
+        elif pct >= 75.0:
+            status = "warning"
+        else:
+            status = "ok"
+        rows.append({
+            "category": cat,
+            "emoji": get_category_emoji(cat),
+            "spent_cop": spent_cop,
+            "budget_cop": budget_cop,
+            "remaining_cop": remaining_cop,
+            "over_cop": over_cop,
+            "pct": pct,
+            "status": status,
+        })
+    rows.sort(key=lambda r: (r["budget_cop"] > 0, r["pct"], r["spent_cop"]), reverse=True)
+    return rows
+
+
+def _infer_category_and_type(text_norm: str) -> tuple[str, str, str]:
+    """Devuelve (tx_type, category, bucket) a partir del texto normalizado sin tildes."""
+    if re.search(r"\b(quincena|salario|sueldo|nomina|ingreso|freelance|prima|me pagaron|pago cliente|bono)\b", text_norm):
+        return "income", "Salario", "needs"
+    if re.search(r"\b(ahorro|ahorre|bolsillo|pagate primero|inverti|meta brasil|aporte meta)\b", text_norm):
+        if "brasil" in text_norm or "viaje" in text_norm:
+            return "saving", "Meta Brasil 2027", "savings"
+        if "emergencia" in text_norm:
+            return "saving", "Fondo Emergencia", "savings"
+        if "usd" in text_norm or "dolar" in text_norm:
+            return "saving", "Reserva USD", "savings"
+        return "saving", "Meta Brasil 2027", "savings"
+    rules = [
+        (r"\b(cafe|tinto|capuccino|capuchino|latte|juan valdez|starbucks|tostao|panaderia|croissant|cafeteria)\b", "Cafetería", "wants"),
+        (r"\b(rappi|domicilio|domicilios|didi food|uber eats|ifood|delivery|envio)\b", "Domicilios", "wants"),
+        (r"\b(helado|snack|snacks|dulce|palomitas|postre|galleta|empanada|mecato|bebida|gaseosa|cerveza|jugo|agua)\b", "Snacks", "wants"),
+        (r"\b(almuerzo|cena|desayuno|restaurante|cine|salida|salidas|bar|pizza|hamburguesa|corrientazo|comida|sushi|tacos)\b", "Salidas", "wants"),
+        (r"\b(mercado|supermercado|d1|ara|exito|jumbo|carulla|frutas|verduras|plaza|aseo|tienda)\b", "Mercado", "needs"),
+        (r"\b(arriendo|alquiler|administracion|hipoteca|vivienda|apartamento)\b", "Vivienda", "needs"),
+        (r"\b(luz|energia|gas|internet|servicios|celular|movil|claro|movistar|etb|tigo|factura)\b", "Servicios", "needs"),
+        (r"\b(uber|taxi|transmilenio|metro|bus|gasolina|parqueadero|peaje|transporte|didi|indriver|pasaje)\b", "Transporte", "needs"),
+        (r"\b(netflix|spotify|cloud|chatgpt|icloud|youtube|amazon|prime|suscripcion|software|app|plan)\b", "Suscripciones", "wants"),
+        (r"\b(ropa|zapatos|peluqueria|barberia|gimnasio|gym|regalo|cuidado|belleza)\b", "Estilo de vida", "wants"),
+        (r"\b(farmacia|drogueria|medico|salud|eps|odontologo|medicina|pastillas)\b", "Salud", "needs"),
+    ]
+    for pattern, cat, bucket in rules:
+        if re.search(pattern, text_norm):
+            return "expense", cat, bucket
+    return "expense", "General", "wants"
+
+
+def _parse_amount_and_currency(segment: str) -> tuple[float | None, str, str]:
+    """Extrae (monto, moneda, segmento_sin_monto). Soporta COP, USD, BRL, 28.000, 18.5k, 2.5m."""
+    cur = "COP"
+    seg_norm = _strip_accents(segment)
+    if re.search(r"(us\$|\busd\b|\bdolar(?:es)?\b)", seg_norm):
+        cur = "USD"
+    elif re.search(r"(r\$|\bbrl\b|\breal(?:es)?\b)", seg_norm):
+        cur = "BRL"
+
+    num_pattern = re.compile(r"(?i)(?:us\$|r\$|\$)?\s*(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(k|mil|m)?\b")
+    matches = list(num_pattern.finditer(segment))
+    if not matches:
+        return None, cur, segment
+    m = matches[-1]
+    raw_num = m.group(1)
+    suffix = (m.group(2) or "").lower()
+
+    if suffix in ("k", "mil"):
+        val = float(raw_num.replace(",", ".")) * 1000.0
+    elif suffix == "m":
+        val = float(raw_num.replace(",", ".")) * 1_000_000.0
+    elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", raw_num) or re.fullmatch(r"\d{1,3}(?:,\d{3})+", raw_num):
+        val = float(re.sub(r"[.,]", "", raw_num))
+    else:
+        val = float(raw_num.replace(",", "."))
+
+    cleaned = (segment[: m.start()] + " " + segment[m.end() :]).strip()
+    return round(val, 2), cur, cleaned
+
+
+def parse_natural_transactions(
+    text: str,
+    config: dict[str, Any],
+    default_date: str | None = None,
+) -> list[dict[str, Any]]:
+    """Parser natural multi-transacción inspirado en MonAi (voz/texto es-CO)."""
+    raw = str(text or "").strip()
+    if not raw:
+        return []
+    fx = config.get("fx_rates", {"USD_COP": 3396.0, "BRL_COP": 596.5})
+    ant_th = float(config.get("ant_expense_threshold_cop", 35000.0))
+    active_month = config.get("active_month", "2027-01")
+    day = int(config.get("current_day_of_month", 18))
+    tx_date = default_date or f"{active_month}-{day:02d}"
+
+    # Detectar tags y ámbito globales al final de la frase
+    global_norm = _strip_accents(raw)
+    global_scope: str | None = None
+    if re.search(r"\b(nuestro|nuestra|comun|compartido|compartida|pareja|ambos|juntos)\b", global_norm):
+        global_scope = "ours"
+    elif re.search(r"\b(tuyo|tuya)\b", global_norm):
+        global_scope = "yours"
+    elif re.search(r"\b(mio|mia|personal|propio)\b", global_norm):
+        global_scope = "mine"
+
+    # Dividir en múltiples segmentos por ';', salto de línea, ',' o ' y '/' e '/' más '
+    chunks = re.split(r"(?:\s*[;\n]+\s*|\s*,\s+(?=[A-Za-zÁÉÍÓÚÑáéíóúñ$])|\s+(?:y|e|mas|más)\s+|\s+\+\s+)", raw)
+    # Si un segmento no tiene monto pero tiene tags/scope globales, conservarlos como contexto global
+    trailing_tags: list[str] = []
+    valid_chunks: list[str] = []
+    for ch in chunks:
+        ch_s = ch.strip()
+        if not ch_s:
+            continue
+        if re.search(r"\d", ch_s):
+            valid_chunks.append(ch_s)
+        else:
+            trailing_tags.extend(normalize_tags(None, ch_s))
+    if not valid_chunks:
+        return []
+
+    # Si solo el último segmento tiene hashtags y los anteriores no, propagar esos hashtags compartidos
+    seg_tags_list = [normalize_tags(None, ch) for ch in valid_chunks]
+    shared_tail_tags = list(dict.fromkeys(trailing_tags))
+    if len(valid_chunks) > 1 and seg_tags_list[-1] and all(not st for st in seg_tags_list[:-1]):
+        shared_tail_tags = list(dict.fromkeys(shared_tail_tags + seg_tags_list[-1]))
+
+    results: list[dict[str, Any]] = []
+    for idx, ch in enumerate(valid_chunks):
+        tags = list(dict.fromkeys(seg_tags_list[idx] + shared_tail_tags))
+        no_tags = re.sub(r"#[A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]+", " ", ch)
+        amount, currency, without_num = _parse_amount_and_currency(no_tags)
+        if amount is None or amount <= 0:
+            continue
+
+        norm_seg = _strip_accents(without_num)
+        if re.search(r"\b(nuestro|nuestra|comun|compartido|compartida|pareja|ambos|juntos)\b", norm_seg):
+            scope = "ours"
+        elif re.search(r"\b(tuyo|tuya)\b", norm_seg):
+            scope = "yours"
+        elif re.search(r"\b(mio|mia|personal|propio)\b", norm_seg):
+            scope = "mine"
+        elif global_scope:
+            scope = global_scope
+        else:
+            scope = "ours" if config.get("mode") == "pareja" else "mine"
+
+        payer = "B" if (scope == "yours" or re.search(r"\b(pago b|pago pareja|ella pago|el pago)\b", norm_seg)) else "A"
+        tx_type, category, bucket = _infer_category_and_type(norm_seg + " " + " ".join(tags))
+
+        title_clean = re.sub(
+            r"(?i)\b(usd|brl|cop|pesos|peso|dolares|dólares|dolar|dólar|reales|real|nuestro|nuestra|comun|común|compartido|compartida|pareja|ambos|juntos|mio|mío|mia|mía|personal|propio|tuyo|tuya|gaste|gasté|pague|pagué|compre|compré|fui al|fui a|me costo|me costó|costo|costó|por|de|en)\b",
+            " ",
+            without_num,
+        )
+        title_clean = re.sub(r"[\$:,;\-]+", " ", title_clean)
+        title_clean = re.sub(r"\s+", " ", title_clean).strip()
+        title = (title_clean[:1].upper() + title_clean[1:]) if title_clean else category
+
+        amount_cop = to_cop(amount, currency, fx)
+        is_ant = detect_ant_expense(tx_type, amount_cop, bucket, category, ant_th)
+        results.append({
+            "date": tx_date,
+            "type": tx_type,
+            "title": title,
+            "amount": amount,
+            "currency": currency,
+            "amount_cop": amount_cop,
+            "brl_equiv": from_cop(amount_cop, "BRL", fx),
+            "category": category,
+            "emoji": get_category_emoji(category),
+            "bucket": "savings" if tx_type == "saving" else bucket,
+            "scope": scope,
+            "payer": payer,
+            "is_ant_expense": is_ant,
+            "recurring": False,
+            "tags": tags,
+            "notes": "Captura rápida natural",
+        })
+    return results
+
+
+def apply_recurring_templates(
+    config: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    month: str,
+) -> list[dict[str, Any]]:
+    """Genera transacciones recurrentes pendientes hasta current_day_of_month sin duplicar."""
+    templates = config.get("recurring_templates") or []
+    fx = config.get("fx_rates", {"USD_COP": 3396.0, "BRL_COP": 596.5})
+    ant_th = float(config.get("ant_expense_threshold_cop", 35000.0))
+    day_limit = int(config.get("current_day_of_month", 18))
+    try:
+        y, m = [int(x) for x in month.split("-")[:2]]
+        max_day = calendar.monthrange(y, m)[1]
+    except Exception:
+        max_day = 28
+
+    month_txs = [t for t in transactions if str(t.get("date", "")).startswith(month)]
+    existing_ids = {t.get("id") for t in month_txs}
+    existing_keys = {(str(t.get("title", "")).strip().lower(), t.get("type")) for t in month_txs}
+
+    created: list[dict[str, Any]] = []
+    for tpl in templates:
+        if not tpl.get("active", True):
+            continue
+        tpl_day = min(max_day, max(1, int(tpl.get("day_of_month", 1))))
+        if tpl_day > day_limit:
+            continue
+        rec_tx_id = f"tx_auto_{tpl.get('id', 'rec')}_{month.replace('-', '')}"
+        key = (str(tpl.get("title", "")).strip().lower(), tpl.get("type", "expense"))
+        if rec_tx_id in existing_ids or key in existing_keys:
+            continue
+        amount = float(tpl.get("amount", 0))
+        if amount <= 0:
+            continue
+        currency = str(tpl.get("currency", "COP")).upper()
+        amount_cop = to_cop(amount, currency, fx)
+        tx_type = str(tpl.get("type", "expense"))
+        category = str(tpl.get("category", "General"))
+        bucket = "savings" if tx_type == "saving" else str(tpl.get("bucket", "needs"))
+        created.append({
+            "id": rec_tx_id,
+            "date": f"{month}-{tpl_day:02d}",
+            "type": tx_type,
+            "title": str(tpl.get("title", "Recurrente")).strip(),
+            "amount": round(amount, 2),
+            "currency": currency,
+            "amount_cop": amount_cop,
+            "category": category,
+            "bucket": bucket,
+            "scope": str(tpl.get("scope", "ours")),
+            "payer": str(tpl.get("payer", "A")),
+            "is_ant_expense": detect_ant_expense(tx_type, amount_cop, bucket, category, ant_th),
+            "recurring": True,
+            "tags": normalize_tags(tpl.get("tags") or ["recurrente"]),
+            "notes": f"Auto-agendado día {tpl_day} ({tpl.get('id', 'rec')})",
+        })
+        existing_ids.add(rec_tx_id)
+        existing_keys.add(key)
+    return created
+
+
+def answer_finance_question(
+    question: str,
+    config: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    goals: list[dict[str, Any]],
+    settlements: list[dict[str, Any]],
+    month: str,
+    mode_override: str | None = None,
+) -> dict[str, Any]:
+    """Motor determinista Preguntale a tus Finanzas sobre datos reales del mes y metas."""
+    q_raw = str(question or "").strip()
+    q = _strip_accents(q_raw)
+    mode = mode_override or config.get("mode", "pareja")
+    fx = config.get("fx_rates", {"USD_COP": 3396.0, "BRL_COP": 596.5})
+    summary = compute_summary(config, transactions, goals, month, mode_override=mode)
+    couple = compute_couple_settlement(config, transactions, settlements, month)
+    eval_goals = evaluate_goals(goals, config, month)
+    cat_budgets = compute_category_budgets(config, transactions, month, mode_override=mode)
+    month_txs = [t for t in transactions if str(t.get("date", "")).startswith(month)]
+    if mode == "individual":
+        month_txs = [t for t in month_txs if t.get("payer") == "A"]
+
+    suggested = [
+        "¿Cuánto llevo en gastos hormiga?",
+        "¿Quién le debe a quién este mes?",
+        "¿Cómo va el Viaje Brasil 2027?",
+        "¿Cuánto puedo gastar hoy?",
+        "¿Cuánto gasté con #nu?",
+    ]
+    highlights: list[str] = []
+
+    hash_tags = normalize_tags(None, q_raw)
+    if hash_tags:
+        tag = hash_tags[0]
+        matched = [t for t in month_txs if tag in normalize_tags(t.get("tags") or [])]
+        total_tag = round(sum(float(t["amount_cop"]) for t in matched), 2)
+        brl_tag = from_cop(total_tag, "BRL", fx)
+        if matched:
+            top_items = ", ".join(f"{t['title']} (${t['amount_cop']:,.0f})" for t in matched[:4])
+            answer = (
+                f"Con #{tag} registras {len(matched)} movimiento(s) en {month} por un total de "
+                f"${total_tag:,.0f} COP (≈ R${brl_tag:,.1f} BRL). Principales: {top_items}."
+            )
+        else:
+            answer = f"No encontré movimientos con #{tag} en {month}. Prueba con #nu, #bancolombia, #efectivo o #quincena."
+        highlights = [f"Tag: #{tag}", f"Total: ${total_tag:,.0f} COP", f"Movimientos: {len(matched)}"]
+        return {"question": q_raw, "answer": answer, "highlights": highlights, "suggested_questions": suggested, "engine": "local-deterministic"}
+
+    if any(w in q for w in ("hormiga", "micro", "fuga", "cafe", "domicilio", "snack")):
+        ant = summary["ant_expenses"]
+        ant_list = sorted([t for t in month_txs if t.get("is_ant_expense")], key=lambda x: float(x["amount_cop"]), reverse=True)
+        top_txt = ", ".join(f"{get_category_emoji(t['category'])} {t['title']} (${t['amount_cop']:,.0f})" for t in ant_list[:3])
+        tail = f"Mayores fugas: {top_txt}." if top_txt else "¡Excelente control este mes!"
+        answer = (
+            f"En {month} acumulas {ant['count']} gastos hormiga por ${ant['month_cop']:,.0f} COP "
+            f"({ant['pct_income']}% de tus ingresos). Anualizados son ${ant['annual_cop']:,.0f} COP "
+            f"(≈ R${ant['annual_brl']:,.0f} BRL para tu Viaje Brasil 2027). {tail}"
+        )
+        highlights = [f"Mes: ${ant['month_cop']:,.0f} COP", f"Anual: ${ant['annual_cop']:,.0f} COP", f"Brasil 2027: R${ant['annual_brl']:,.0f} BRL"]
+        return {"question": q_raw, "answer": answer, "highlights": highlights, "suggested_questions": suggested, "engine": "local-deterministic"}
+
+    if any(w in q for w in ("pareja", "debe", "debo", "money date", "saldar", "nuestro", "proporcional", "50/50")):
+        act = couple["active"]
+        m_a = couple["members"]["A"]["name"]
+        m_b = couple["members"]["B"]["name"]
+        extra_tr = f" (${act['transfer_cop']:,.0f} COP)." if not act["is_settled"] else "."
+        answer = (
+            f"En modelo {act['label']} ({act['peso_a_pct']}% {m_a} / {act['peso_b_pct']}% {m_b}), "
+            f"los gastos comunes ('Nuestro') suman ${couple['total_shared_expenses_cop']:,.0f} COP ({couple['shared_count']} gastos). "
+            f"{m_a} pagó ${act['pagado_real_a']:,.0f} y {m_b} pagó ${act['pagado_real_b']:,.0f}. "
+            f"Estado: {act['summary']}{extra_tr}"
+        )
+        highlights = [f"Común: ${couple['total_shared_expenses_cop']:,.0f} COP", f"Transferencia: ${act['transfer_cop']:,.0f} COP", f"Consenso ≥300k: {len(couple['consensus_flagged'])}"]
+        return {"question": q_raw, "answer": answer, "highlights": highlights, "suggested_questions": suggested, "engine": "local-deterministic"}
+
+    if any(w in q for w in ("brasil", "viaje", "meta", "metas", "bolsillo", "emergencia", "ahorr")):
+        brasil = next((g for g in eval_goals if "brasil" in _strip_accents(g["name"])), None)
+        parts = []
+        if brasil:
+            parts.append(
+                f"🇧🇷 {brasil['name']}: llevas {brasil['progress_pct']}% (${brasil['current_amount_cop']:,.0f} COP / "
+                f"R${brasil['current_in_goal_currency']:,.0f} de R${brasil['target_amount']:,.0f} BRL). "
+                f"Faltan R${brasil['remaining_brl']:,.0f} BRL en {brasil['months_remaining']} meses."
+            )
+        parts.append(
+            f"🛡️ Fondo de Emergencia: {summary['emergency_months_coverage']} meses de cobertura "
+            f"(${summary['emergency_fund_cop']:,.0f} COP, meta {summary['emergency_target_months']}m). "
+            f"Tasa de ahorro del mes: {summary['saving_rate_pct']}%."
+        )
+        highlights = [f"Ahorro mes: {summary['saving_rate_pct']}%", f"Emergencia: {summary['emergency_months_coverage']}m"]
+        if brasil:
+            highlights.append(f"Brasil 2027: {brasil['progress_pct']}%")
+        return {"question": q_raw, "answer": " ".join(parts), "highlights": highlights, "suggested_questions": suggested, "engine": "local-deterministic"}
+
+    if any(w in q for w in ("hoy", "puedo gastar", "safe", "libre", "disponible", "rollover", "50/30/20", "presupuesto")):
+        rem_wants = max(0.0, summary["effective_wants_budget_cop"] - summary["wants_cop"])
+        brl_rem = from_cop(rem_wants, "BRL", fx)
+        roll_txt = f"Incluye +${summary['rollover_cop']:,.0f} COP de Rollover mensual." if summary["rollover_enabled"] else "Modo Mes Limpio activo (sin rollover)."
+        answer = (
+            f"Tu Safe-to-Spend diario es ${summary['safe_to_spend_daily_cop']:,.0f} COP/día "
+            f"para los {summary['days_remaining']} días restantes. Te quedan ${rem_wants:,.0f} COP en Deseos "
+            f"(≈ R${brl_rem:,.0f} BRL) y tu Dinero Libre Real post-fijos es ${summary['free_money_cop']:,.0f} COP. {roll_txt}"
+        )
+        highlights = [f"Hoy: ${summary['safe_to_spend_daily_cop']:,.0f} COP/día", f"Deseos rest.: ${rem_wants:,.0f} COP", f"Libre: ${summary['free_money_cop']:,.0f} COP"]
+        return {"question": q_raw, "answer": answer, "highlights": highlights, "suggested_questions": suggested, "engine": "local-deterministic"}
+
+    for b in cat_budgets:
+        if _strip_accents(b["category"]) in q:
+            if b["budget_cop"] > 0:
+                b_tail = f" de un tope de ${b['budget_cop']:,.0f} COP ({b['pct']}%). Te quedan ${b['remaining_cop']:,.0f} COP."
+            else:
+                b_tail = " (sin tope asignado)."
+            answer = f"{b['emoji']} {b['category']}: has gastado ${b['spent_cop']:,.0f} COP en {month}{b_tail}"
+            highlights = [f"{b['emoji']} {b['category']}", f"Gastado: ${b['spent_cop']:,.0f} COP", f"Uso: {b['pct']}%"]
+            return {"question": q_raw, "answer": answer, "highlights": highlights, "suggested_questions": suggested, "engine": "local-deterministic"}
+
+    top_cat = cat_budgets[0] if cat_budgets else None
+    top_txt = f"Tu categoría más presionada es {top_cat['emoji']} {top_cat['category']} ({top_cat['pct']}%)." if top_cat else ""
+    answer = (
+        f"Resumen {month} ({mode}): Ingresos ${summary['income_cop']:,.0f} COP, Gastos ${summary['total_expenses_cop']:,.0f} COP "
+        f"y Ahorro ${summary['savings_cop']:,.0f} COP ({summary['saving_rate_pct']}%). "
+        f"Safe-to-Spend: ${summary['safe_to_spend_daily_cop']:,.0f} COP/día. {top_txt}"
+    )
+    highlights = [f"Ahorro: {summary['saving_rate_pct']}%", f"Safe/día: ${summary['safe_to_spend_daily_cop']:,.0f} COP", f"Hormiga: ${summary['ant_expenses']['month_cop']:,.0f} COP"]
+    return {"question": q_raw, "answer": answer, "highlights": highlights, "suggested_questions": suggested, "engine": "local-deterministic"}
+
+
+def build_couple_sync_package(
+    config: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    month: str | None = None,
+) -> dict[str, Any]:
+    """Empaqueta únicamente movimientos comunes ('ours') para sync ligero en pareja sin login."""
+    ours = [t for t in transactions if t.get("scope") == "ours" and (not month or str(t.get("date", "")).startswith(month))]
+    return {
+        "schema": "finanzas2027_couple_sync_v1",
+        "month": month or config.get("active_month", "2027-01"),
+        "exported_at": date.today().isoformat(),
+        "members": [{"id": m["id"], "name": m["name"]} for m in config.get("members", [])],
+        "transactions": ours,
+    }
+
+
+def merge_couple_sync_package(
+    existing_txs: list[dict[str, Any]],
+    pkg: dict[str, Any],
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    """Fusiona movimientos 'ours' deduplicados preservando intactos los gastos privados (mine/yours)."""
+    incoming = pkg.get("transactions") if isinstance(pkg, dict) else []
+    if not isinstance(incoming, list):
+        incoming = []
+    fx = config.get("fx_rates", {"USD_COP": 3396.0, "BRL_COP": 596.5})
+    ant_th = float(config.get("ant_expense_threshold_cop", 35000.0))
+
+    existing_ids = {t["id"] for t in existing_txs}
+    existing_sigs = {
+        (str(t.get("date")), str(t.get("title", "")).strip().lower(), round(float(t.get("amount", 0)), 2), str(t.get("payer")))
+        for t in existing_txs
+    }
+    added: list[dict[str, Any]] = []
+    skipped = 0
+    for raw in incoming:
+        if str(raw.get("scope")) != "ours":
+            skipped += 1
+            continue
+        sig = (str(raw.get("date")), str(raw.get("title", "")).strip().lower(), round(float(raw.get("amount", 0)), 2), str(raw.get("payer", "A")))
+        if raw.get("id") in existing_ids or sig in existing_sigs:
+            skipped += 1
+            continue
+        currency = str(raw.get("currency", "COP")).upper()
+        amount = round(float(raw.get("amount", 0)), 2)
+        if amount <= 0:
+            skipped += 1
+            continue
+        amount_cop = to_cop(amount, currency, fx)
+        tx_type = str(raw.get("type", "expense"))
+        bucket = "savings" if tx_type == "saving" else str(raw.get("bucket", "needs"))
+        category = str(raw.get("category", "General")).strip() or "General"
+        norm = {
+            "id": str(raw.get("id") or f"tx_sync_{len(added) + 1}"),
+            "date": str(raw.get("date", date.today().isoformat())),
+            "type": tx_type,
+            "title": str(raw.get("title", "Gasto común")).strip(),
+            "amount": amount,
+            "currency": currency,
+            "amount_cop": amount_cop,
+            "category": category,
+            "bucket": bucket,
+            "scope": "ours",
+            "payer": str(raw.get("payer", "B")) if str(raw.get("payer")) in ("A", "B") else "B",
+            "is_ant_expense": detect_ant_expense(tx_type, amount_cop, bucket, category, ant_th),
+            "recurring": bool(raw.get("recurring", False)),
+            "tags": normalize_tags(raw.get("tags") or ["sync"]),
+            "notes": str(raw.get("notes", "Importado por Sync Pareja")).strip(),
+        }
+        added.append(norm)
+        existing_ids.add(norm["id"])
+        existing_sigs.add(sig)
+    return {"added": added, "added_count": len(added), "skipped_count": skipped}

@@ -1,0 +1,31 @@
+{
+  "name": "Finanzas 2027 Colombia — Individual & Pareja",
+  "short_name": "Finanzas 2027",
+  "description": "Ahorro inteligente, captura rápida por voz y texto, presupuestos preventivos y Money Date en pareja (COP/USD/BRL).",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#070b14",
+  "theme_color": "#10b981",
+  "lang": "es-CO",
+  "icons": [
+    {
+      "src": "./static/icon.svg",
+      "sizes": "192x192 512x512 any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Captura rápida de café",
+      "short_name": "+ Café",
+      "url": "./index.html?quick=Cafe+9000+%23efectivo"
+    },
+    {
+      "name": "Captura rápida de almuerzo",
+      "short_name": "+ Almuerzo",
+      "url": "./index.html?quick=Almuerzo+28000+%23efectivo"
+    }
+  ]
+}

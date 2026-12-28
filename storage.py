@@ -48,7 +48,8 @@ class FinanceStorage:
                     payer TEXT NOT NULL,
                     is_ant_expense INTEGER NOT NULL DEFAULT 0,
                     recurring INTEGER NOT NULL DEFAULT 0,
-                    notes TEXT NOT NULL DEFAULT ''
+                    notes TEXT NOT NULL DEFAULT '',
+                    tags_json TEXT NOT NULL DEFAULT '[]'
                 );
                 CREATE TABLE IF NOT EXISTS goals (
                     id TEXT PRIMARY KEY,
@@ -76,6 +77,9 @@ class FinanceStorage:
                 );
                 """
             )
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)").fetchall()}
+            if "tags_json" not in cols:
+                conn.execute("ALTER TABLE transactions ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'")
 
     def ensure_seeded(self) -> None:
         with self._connect() as conn:
@@ -89,11 +93,16 @@ class FinanceStorage:
         return self.export_state()
 
     def get_config(self) -> dict[str, Any]:
+        defaults = get_demo_seed()["config"]
         with self._connect() as conn:
             row = conn.execute("SELECT value_json FROM config_kv WHERE key = 'profile_config'").fetchone()
             if not row:
-                return get_demo_seed()["config"]
-            return json.loads(row["value_json"])
+                return defaults
+            loaded = json.loads(row["value_json"])
+            for k, v in defaults.items():
+                if k not in loaded:
+                    loaded[k] = v
+            return loaded
 
     def save_config(self, config: dict[str, Any]) -> dict[str, Any]:
         with self._connect() as conn:
@@ -111,23 +120,33 @@ class FinanceStorage:
                 d = dict(r)
                 d["is_ant_expense"] = bool(d["is_ant_expense"])
                 d["recurring"] = bool(d["recurring"])
+                raw_tags = d.pop("tags_json", "[]")
+                try:
+                    parsed_tags = json.loads(raw_tags) if isinstance(raw_tags, str) else list(raw_tags or [])
+                except Exception:
+                    parsed_tags = []
+                d["tags"] = [str(t).lstrip("#").strip().lower() for t in parsed_tags if str(t).strip()]
                 result.append(d)
             return result
 
     def upsert_transaction(self, tx: dict[str, Any]) -> dict[str, Any]:
+        tags_clean = [str(t).lstrip("#").strip().lower() for t in (tx.get("tags") or []) if str(t).strip()]
+        tags_unique = list(dict.fromkeys(tags_clean))
         with self._connect() as conn:
             conn.execute(
                 """INSERT OR REPLACE INTO transactions
                 (id, date, type, title, amount, currency, amount_cop, category, bucket,
-                 scope, payer, is_ant_expense, recurring, notes)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                 scope, payer, is_ant_expense, recurring, notes, tags_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     tx["id"], tx["date"], tx["type"], tx["title"], float(tx["amount"]),
                     tx["currency"], float(tx["amount_cop"]), tx["category"], tx["bucket"],
                     tx["scope"], tx["payer"], 1 if tx.get("is_ant_expense") else 0,
                     1 if tx.get("recurring") else 0, tx.get("notes", ""),
+                    json.dumps(tags_unique, ensure_ascii=False),
                 ),
             )
+        tx["tags"] = tags_unique
         return tx
 
     def delete_transaction(self, tx_id: str) -> bool:
@@ -209,10 +228,12 @@ class FinanceStorage:
         buf = io.StringIO()
         fields = [
             "id", "date", "type", "title", "amount", "currency", "amount_cop",
-            "category", "bucket", "scope", "payer", "is_ant_expense", "recurring", "notes",
+            "category", "bucket", "scope", "payer", "is_ant_expense", "recurring", "tags", "notes",
         ]
         writer = csv.DictWriter(buf, fieldnames=fields)
         writer.writeheader()
         for tx in txs:
-            writer.writerow({k: tx.get(k, "") for k in fields})
+            row = {k: tx.get(k, "") for k in fields}
+            row["tags"] = " ".join(f"#{t}" for t in (tx.get("tags") or []))
+            writer.writerow(row)
         return buf.getvalue()
