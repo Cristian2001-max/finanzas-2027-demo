@@ -1,0 +1,547 @@
+"""Motor financiero puro para Finanzas 2027 (Individual y En Pareja, Colombia)."""
+
+from __future__ import annotations
+
+import calendar
+from datetime import date
+from typing import Any
+
+
+RULE_PRESETS: dict[str, dict[str, int]] = {
+    "estandar": {"needs": 50, "wants": 30, "savings": 20},
+    "acelerado": {"needs": 50, "wants": 20, "savings": 30},
+    "austeridad": {"needs": 60, "wants": 15, "savings": 25},
+}
+
+COLOMBIA_YIELD_PRESETS: list[dict[str, Any]] = [
+    {"name": "Pibank Cuenta", "ea": 11.0, "fogafin": True, "note": "Alto rendimiento líquido SFC"},
+    {"name": "Caja Social Alcancía", "ea": 9.75, "fogafin": True, "note": "Bolsillo remunerado SFC"},
+    {"name": "Cajitas Nu", "ea": 9.3, "fogafin": True, "note": "Bolsillos diarios vigilados SFC"},
+    {"name": "Lulo Bank / Popular", "ea": 9.0, "fogafin": True, "note": "Cuenta remunerada Colombia"},
+]
+
+UVT_2026_COP = 49799.0
+GMF_EXEMPT_UVT = 350
+GMF_EXEMPT_MONTHLY_COP = round(UVT_2026_COP * GMF_EXEMPT_UVT, 2)
+WITHHOLDING_TAX_YIELD = 0.07
+
+
+def to_cop(amount: float, currency: str, fx_rates: dict[str, float]) -> float:
+    cur = (currency or "COP").upper()
+    if cur == "USD":
+        return round(float(amount) * float(fx_rates.get("USD_COP", 3396.0)), 2)
+    if cur == "BRL":
+        return round(float(amount) * float(fx_rates.get("BRL_COP", 596.5)), 2)
+    return round(float(amount), 2)
+
+
+def from_cop(amount_cop: float, currency: str, fx_rates: dict[str, float]) -> float:
+    cur = (currency or "COP").upper()
+    if cur == "USD":
+        rate = float(fx_rates.get("USD_COP", 3396.0)) or 3396.0
+        return round(float(amount_cop) / rate, 2)
+    if cur == "BRL":
+        rate = float(fx_rates.get("BRL_COP", 596.5)) or 596.5
+        return round(float(amount_cop) / rate, 2)
+    return round(float(amount_cop), 2)
+
+
+def detect_ant_expense(
+    tx_type: str,
+    amount_cop: float,
+    bucket: str,
+    category: str,
+    threshold_cop: float,
+) -> bool:
+    if tx_type != "expense":
+        return False
+    if amount_cop <= 0 or amount_cop > float(threshold_cop):
+        return False
+    ant_cats = {"cafetería", "cafeteria", "domicilios", "snacks", "antojos", "apps", "bebidas", "salidas"}
+    if bucket == "wants" or category.strip().lower() in ant_cats:
+        return True
+    return False
+
+
+def simulate_colombia_yield(
+    initial_cop: float,
+    monthly_cop: float,
+    months: int,
+    annual_yield_ea: float,
+    withholding_tax: float = WITHHOLDING_TAX_YIELD,
+    fx_rates: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """Simula ahorro compuesto en cuenta E.A. Colombia descontando 7% retención."""
+    months = max(1, int(months))
+    ea_dec = max(0.0, float(annual_yield_ea)) / 100.0
+    monthly_rate = (1.0 + ea_dec) ** (1.0 / 12.0) - 1.0 if ea_dec > 0 else 0.0
+
+    balance = float(initial_cop)
+    total_contrib = float(initial_cop)
+    gross_interest = 0.0
+    tax_total = 0.0
+    schedule = []
+
+    for m in range(1, months + 1):
+        interest = balance * monthly_rate
+        tax = interest * withholding_tax
+        net_int = interest - tax
+        balance += float(monthly_cop) + net_int
+        total_contrib += float(monthly_cop)
+        gross_interest += interest
+        tax_total += tax
+        schedule.append(
+            {
+                "month": m,
+                "balance_cop": round(balance, 2),
+                "contributed_cop": round(total_contrib, 2),
+                "net_interest_acc_cop": round(gross_interest - tax_total, 2),
+            }
+        )
+
+    net_interest = gross_interest - tax_total
+    rates = fx_rates or {"USD_COP": 3396.0, "BRL_COP": 596.5}
+    return {
+        "initial_cop": round(float(initial_cop), 2),
+        "monthly_cop": round(float(monthly_cop), 2),
+        "months": months,
+        "annual_yield_ea": round(float(annual_yield_ea), 2),
+        "effective_net_ea": round(float(annual_yield_ea) * (1.0 - withholding_tax), 2),
+        "withholding_tax_pct": round(withholding_tax * 100.0, 2),
+        "total_contributed_cop": round(total_contrib, 2),
+        "gross_interest_cop": round(gross_interest, 2),
+        "withholding_tax_cop": round(tax_total, 2),
+        "net_interest_cop": round(net_interest, 2),
+        "final_balance_cop": round(balance, 2),
+        "final_balance_brl": from_cop(balance, "BRL", rates),
+        "final_balance_usd": from_cop(balance, "USD", rates),
+        "gmf_exempt_monthly_cop": GMF_EXEMPT_MONTHLY_COP,
+        "schedule": schedule,
+    }
+
+
+def _months_between(ref_month: str, target_date: str) -> int:
+    try:
+        ry, rm = [int(x) for x in ref_month.split("-")[:2]]
+        ty, tm = [int(x) for x in target_date.split("-")[:2]]
+        return max(1, (ty - ry) * 12 + (tm - rm))
+    except Exception:
+        return 12
+
+
+def evaluate_goals(
+    goals: list[dict[str, Any]],
+    config: dict[str, Any],
+    ref_month: str,
+) -> list[dict[str, Any]]:
+    fx = config.get("fx_rates", {"USD_COP": 3396.0, "BRL_COP": 596.5})
+    evaluated = []
+    for g in goals:
+        target_cop = to_cop(g["target_amount"], g["currency"], fx)
+        current_cop = float(g.get("current_amount_cop", 0.0))
+        monthly_cop = float(g.get("monthly_contribution_cop", 0.0))
+        ea = float(g.get("annual_yield_ea", 9.3))
+        months_left = _months_between(ref_month, g.get("target_date", "2027-12-01"))
+        sim = simulate_colombia_yield(current_cop, monthly_cop, months_left, ea, fx_rates=fx)
+
+        progress_pct = round(min(100.0, (current_cop / target_cop * 100.0)) if target_cop > 0 else 100.0, 1)
+        milestone = 100 if progress_pct >= 100 else (75 if progress_pct >= 75 else (50 if progress_pct >= 50 else (25 if progress_pct >= 25 else 0)))
+        remaining_cop = max(0.0, target_cop - current_cop)
+        required_monthly = round(remaining_cop / months_left, 2) if months_left > 0 else remaining_cop
+        is_behind = sim["final_balance_cop"] < target_cop * 0.98 and remaining_cop > 0
+
+        evaluated.append(
+            {
+                **g,
+                "target_cop": round(target_cop, 2),
+                "current_in_goal_currency": from_cop(current_cop, g["currency"], fx),
+                "remaining_cop": round(remaining_cop, 2),
+                "remaining_brl": from_cop(remaining_cop, "BRL", fx),
+                "remaining_usd": from_cop(remaining_cop, "USD", fx),
+                "progress_pct": progress_pct,
+                "milestone": milestone,
+                "months_remaining": months_left,
+                "projected_final_cop": sim["final_balance_cop"],
+                "projected_net_interest_cop": sim["net_interest_cop"],
+                "required_monthly_cop": required_monthly,
+                "monthly_gap_cop": round(max(0.0, required_monthly - monthly_cop), 2),
+                "is_behind": is_behind,
+            }
+        )
+    return evaluated
+
+
+def compute_couple_settlement(
+    config: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    settlements: list[dict[str, Any]],
+    month: str,
+) -> dict[str, Any]:
+    """Calcula reparto en pareja (Proporcional, 50/50, Personalizado), 3 cubetas y Money Date."""
+    members = config.get("members", [])
+    mem_a = next((m for m in members if m["id"] == "A"), {"id": "A", "name": "Cristian", "monthly_income": 5200000.0})
+    mem_b = next((m for m in members if m["id"] == "B"), {"id": "B", "name": "Pareja", "monthly_income": 3400000.0})
+
+    inc_a = float(mem_a.get("monthly_income", 0.0))
+    inc_b = float(mem_b.get("monthly_income", 0.0))
+    total_inc = inc_a + inc_b
+    prop_a = (inc_a / total_inc) if total_inc > 0 else 0.5
+    custom_a = min(0.95, max(0.05, float(config.get("custom_ratio_a", 0.60))))
+
+    month_txs = [t for t in transactions if str(t.get("date", "")).startswith(month)]
+    shared_expenses = [t for t in month_txs if t["type"] == "expense" and t["scope"] == "ours"]
+    total_shared_cop = round(sum(float(t["amount_cop"]) for t in shared_expenses), 2)
+    paid_a = round(sum(float(t["amount_cop"]) for t in shared_expenses if t["payer"] == "A"), 2)
+    paid_b = round(sum(float(t["amount_cop"]) for t in shared_expenses if t["payer"] == "B"), 2)
+
+    # Transferencias de conciliación ya ejecutadas este mes
+    month_stl = [s for s in settlements if s.get("month") == month]
+    settled_b_to_a = sum(float(s["amount_cop"]) for s in month_stl if s["from_member"] == "B" and s["to_member"] == "A")
+    settled_a_to_b = sum(float(s["amount_cop"]) for s in month_stl if s["from_member"] == "A" and s["to_member"] == "B")
+
+    def build_model(mode_key: str, label: str, ratio_a: float) -> dict[str, Any]:
+        ratio_b = 1.0 - ratio_a
+        exp_a = round(total_shared_cop * ratio_a, 2)
+        exp_b = round(total_shared_cop * ratio_b, 2)
+        raw_net_a = round(paid_a - exp_a, 2)
+        net_a = round(raw_net_a - settled_b_to_a + settled_a_to_b, 2)
+        if abs(net_a) < 1.0:
+            net_a = 0.0
+        if net_a > 0:
+            debtor, creditor, transfer = "B", "A", net_a
+            summary = f"{mem_b['name']} transfiere a {mem_a['name']} para saldar el mes"
+        elif net_a < 0:
+            debtor, creditor, transfer = "A", "B", abs(net_a)
+            summary = f"{mem_a['name']} transfiere a {mem_b['name']} para saldar el mes"
+        else:
+            debtor, creditor, transfer = None, None, 0.0
+            summary = "Mes saldado en $0 — cuentas 100% al día"
+        return {
+            "mode": mode_key,
+            "label": label,
+            "peso_a": round(ratio_a, 4),
+            "peso_b": round(ratio_b, 4),
+            "peso_a_pct": round(ratio_a * 100.0, 1),
+            "peso_b_pct": round(ratio_b * 100.0, 1),
+            "cuota_esperada_a": exp_a,
+            "cuota_esperada_b": exp_b,
+            "pagado_real_a": paid_a,
+            "pagado_real_b": paid_b,
+            "saldo_neto_sin_conciliar_a": raw_net_a,
+            "saldo_neto_a": net_a,
+            "debtor": debtor,
+            "creditor": creditor,
+            "transfer_cop": round(transfer, 2),
+            "is_settled": transfer == 0.0,
+            "summary": summary,
+        }
+
+    models = {
+        "proportional": build_model("proportional", "Proporcional al ingreso (Recomendado)", prop_a),
+        "50_50": build_model("50_50", "50 / 50 Clásico", 0.5),
+        "custom": build_model("custom", f"Personalizado ({round(custom_a*100)}/{round((1-custom_a)*100)})", custom_a),
+    }
+    active_mode = config.get("couple_split_mode", "proportional")
+    if active_mode not in models:
+        active_mode = "proportional"
+
+    # 3 cubetas: Mío / Tuyo / Nuestro (gastos + ahorro del mes)
+    buckets_3 = {"mine": 0.0, "yours": 0.0, "ours": 0.0}
+    for t in month_txs:
+        if t["type"] in ("expense", "saving") and t["scope"] in buckets_3:
+            buckets_3[t["scope"]] += float(t["amount_cop"])
+    buckets_3 = {k: round(v, 2) for k, v in buckets_3.items()}
+
+    threshold = float(config.get("shared_alert_threshold_cop", 300000.0))
+    consensus_flagged = [
+        {"id": t["id"], "title": t["title"], "date": t["date"], "amount_cop": t["amount_cop"], "payer": t["payer"]}
+        for t in shared_expenses
+        if float(t["amount_cop"]) >= threshold
+    ]
+
+    return {
+        "month": month,
+        "members": {"A": mem_a, "B": mem_b},
+        "total_shared_expenses_cop": total_shared_cop,
+        "shared_count": len(shared_expenses),
+        "paid_real_a_cop": paid_a,
+        "paid_real_b_cop": paid_b,
+        "settled_this_month_cop": round(settled_b_to_a + settled_a_to_b, 2),
+        "active_mode": active_mode,
+        "active": models[active_mode],
+        "models": models,
+        "buckets_3": buckets_3,
+        "shared_alert_threshold_cop": threshold,
+        "consensus_flagged": consensus_flagged,
+        "month_settlements": month_stl,
+    }
+
+
+def compute_summary(
+    config: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    goals: list[dict[str, Any]],
+    month: str,
+    mode_override: str | None = None,
+) -> dict[str, Any]:
+    """Calcula KPIs ejecutivos, 50/30/20, Págate Primero, Safe-to-Spend y Hormiga."""
+    mode = mode_override or config.get("mode", "pareja")
+    fx = config.get("fx_rates", {"USD_COP": 3396.0, "BRL_COP": 596.5})
+    rule = config.get("rule_split", {"needs": 50, "wants": 30, "savings": 20})
+
+    month_txs = [t for t in transactions if str(t.get("date", "")).startswith(month)]
+    if mode == "individual":
+        scoped_txs = [t for t in month_txs if t.get("payer") == "A"]
+    else:
+        scoped_txs = month_txs
+
+    income_cop = round(sum(float(t["amount_cop"]) for t in scoped_txs if t["type"] == "income"), 2)
+    needs_cop = round(sum(float(t["amount_cop"]) for t in scoped_txs if t["type"] == "expense" and t["bucket"] == "needs"), 2)
+    wants_cop = round(sum(float(t["amount_cop"]) for t in scoped_txs if t["type"] == "expense" and t["bucket"] == "wants"), 2)
+    savings_cop = round(sum(float(t["amount_cop"]) for t in scoped_txs if t["type"] == "saving"), 2)
+    total_expenses_cop = round(needs_cop + wants_cop, 2)
+
+    # Págate Primero: Dinero Libre Real = Ingresos - Fijos - Aporte Metas
+    free_money_cop = round(income_cop - needs_cop - savings_cop, 2)
+    net_balance_cop = round(income_cop - total_expenses_cop - savings_cop, 2)
+    saving_rate_pct = round((savings_cop / income_cop * 100.0) if income_cop > 0 else 0.0, 1)
+
+    try:
+        y, m = [int(x) for x in month.split("-")[:2]]
+        days_in_month = calendar.monthrange(y, m)[1]
+    except Exception:
+        days_in_month = 31
+    day_now = min(days_in_month, max(1, int(config.get("current_day_of_month", 18))))
+    days_remaining = max(1, days_in_month - day_now + 1)
+
+    wants_budget_cop = round(income_cop * (float(rule.get("wants", 30)) / 100.0), 2)
+    needs_budget_cop = round(income_cop * (float(rule.get("needs", 50)) / 100.0), 2)
+    savings_budget_cop = round(income_cop * (float(rule.get("savings", 20)) / 100.0), 2)
+    safe_to_spend_daily_cop = round(max(0.0, wants_budget_cop - wants_cop) / days_remaining, 2)
+
+    # Fondo de emergencia: suma de metas con 'emergencia' en el nombre
+    em_cop = sum(float(g["current_amount_cop"]) for g in goals if "emergencia" in str(g.get("name", "")).lower())
+    essential_monthly = needs_cop if needs_cop > 0 else max(1.0, income_cop * 0.5)
+    emergency_months = round(em_cop / essential_monthly, 2)
+
+    # Detector de gastos hormiga
+    ant_txs = [t for t in scoped_txs if t["type"] == "expense" and t.get("is_ant_expense")]
+    ant_month_cop = round(sum(float(t["amount_cop"]) for t in ant_txs), 2)
+    ant_annual_cop = round(ant_month_cop * 12.0, 2)
+    ant_pct_income = round((ant_month_cop / income_cop * 100.0) if income_cop > 0 else 0.0, 1)
+    ant_month_brl = from_cop(ant_month_cop, "BRL", fx)
+    ant_annual_brl = from_cop(ant_annual_cop, "BRL", fx)
+
+    needs_pct = round((needs_cop / income_cop * 100.0) if income_cop > 0 else 0.0, 1)
+    wants_pct = round((wants_cop / income_cop * 100.0) if income_cop > 0 else 0.0, 1)
+    savings_pct = round((savings_cop / income_cop * 100.0) if income_cop > 0 else 0.0, 1)
+
+    # Burn rate del mes (gastos totales vs presupuesto de gastos fijos+deseos)
+    expense_budget = max(1.0, needs_budget_cop + wants_budget_cop)
+    spend_progress_pct = round((total_expenses_cop / expense_budget) * 100.0, 1)
+    month_elapsed_pct = round((day_now / days_in_month) * 100.0, 1)
+
+    return {
+        "mode": mode,
+        "month": month,
+        "day_of_month": day_now,
+        "days_in_month": days_in_month,
+        "days_remaining": days_remaining,
+        "income_cop": income_cop,
+        "needs_cop": needs_cop,
+        "wants_cop": wants_cop,
+        "savings_cop": savings_cop,
+        "total_expenses_cop": total_expenses_cop,
+        "free_money_cop": free_money_cop,
+        "net_balance_cop": net_balance_cop,
+        "saving_rate_pct": saving_rate_pct,
+        "safe_to_spend_daily_cop": safe_to_spend_daily_cop,
+        "emergency_fund_cop": round(em_cop, 2),
+        "emergency_months_coverage": emergency_months,
+        "emergency_target_months": int(config.get("emergency_target_months", 6)),
+        "saving_streak_weeks": int(config.get("saving_streak_weeks", 7)),
+        "spend_progress_pct": spend_progress_pct,
+        "month_elapsed_pct": month_elapsed_pct,
+        "rule_split": {
+            "target": rule,
+            "actual_pct": {"needs": needs_pct, "wants": wants_pct, "savings": savings_pct},
+            "budget_cop": {"needs": needs_budget_cop, "wants": wants_budget_cop, "savings": savings_budget_cop},
+            "actual_cop": {"needs": needs_cop, "wants": wants_cop, "savings": savings_cop},
+        },
+        "ant_expenses": {
+            "count": len(ant_txs),
+            "month_cop": ant_month_cop,
+            "annual_cop": ant_annual_cop,
+            "pct_income": ant_pct_income,
+            "month_brl": ant_month_brl,
+            "annual_brl": ant_annual_brl,
+            "threshold_cop": float(config.get("ant_expense_threshold_cop", 35000.0)),
+        },
+    }
+
+
+def compute_alerts(
+    config: dict[str, Any],
+    summary: dict[str, Any],
+    couple: dict[str, Any],
+    evaluated_goals: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Evalúa las 6 alertas deterministas del blueprint Finanzas 2027."""
+    alerts: list[dict[str, Any]] = []
+    actual_pct = summary["rule_split"]["actual_pct"]
+    target_pct = summary["rule_split"]["target"]
+
+    # 1. Desvío 50/30/20
+    if actual_pct["wants"] > float(target_pct["wants"]) or actual_pct["needs"] > max(55.0, float(target_pct["needs"]) + 5.0):
+        alerts.append({
+            "id": "rule_deviation",
+            "severity": "warning",
+            "title": "Desvío en regla 50/30/20",
+            "message": f"Necesidades en {actual_pct['needs']}% (tope 55%) y Deseos en {actual_pct['wants']}% (meta {target_pct['wants']}%).",
+            "action": "Revisa gastos variables o ajusta tu preset en Ajustes.",
+        })
+
+    # 2. Burn rate acelerado
+    if summary["spend_progress_pct"] > summary["month_elapsed_pct"] + 10.0:
+        alerts.append({
+            "id": "burn_rate",
+            "severity": "danger",
+            "title": "Ritmo de gasto acelerado (Burn Rate)",
+            "message": f"Has ejecutado {summary['spend_progress_pct']}% del presupuesto de gasto con {summary['month_elapsed_pct']}% del mes transcurrido.",
+            "action": f"Mantén tu Safe-to-Spend en ${summary['safe_to_spend_daily_cop']:,.0f} COP/día.",
+        })
+
+    # 3. Alerta Hormiga
+    ant = summary["ant_expenses"]
+    if ant["pct_income"] > 8.0 or ant["month_cop"] > 250000.0:
+        alerts.append({
+            "id": "ant_expenses",
+            "severity": "warning",
+            "title": "Alerta de Gastos Hormiga",
+            "message": f"Sumas ${ant['month_cop']:,.0f} COP ({ant['pct_income']}%) en micro-gastos; al año equivalen a {ant['annual_brl']:,.0f} BRL para Brasil 2027.",
+            "action": "Aplica un recorte del 40% en el simulador What-If.",
+        })
+
+    # 4. Meta atrasada 2027
+    behind = [g for g in evaluated_goals if g["is_behind"]]
+    if behind:
+        g0 = behind[0]
+        alerts.append({
+            "id": "goal_behind",
+            "severity": "warning",
+            "title": f"Meta en riesgo: {g0['name']}",
+            "message": f"Al ritmo actual faltarían ${max(0.0, g0['target_cop'] - g0['projected_final_cop']):,.0f} COP para {g0['target_date']}.",
+            "action": f"Sube el aporte en +${g0['monthly_gap_cop']:,.0f} COP/mes o usa Págate Primero.",
+        })
+
+    # 5. Desbalance de pareja sin saldar
+    active_c = couple["active"]
+    if summary["mode"] == "pareja" and active_c["transfer_cop"] > float(config.get("shared_alert_threshold_cop", 300000.0)):
+        alerts.append({
+            "id": "couple_imbalance",
+            "severity": "info",
+            "title": "Desbalance de pareja pendiente de Money Date",
+            "message": f"Diferencia de ${active_c['transfer_cop']:,.0f} COP ({active_c['summary']}).",
+            "action": "Abre Centro de Pareja y usa 'Saldar Mes'.",
+        })
+
+    # 6. Recordatorio quincenal Págate Primero y Money Date
+    day_now = summary["day_of_month"]
+    if day_now in (1, 2, 14, 15, 16) or day_now >= 25:
+        alerts.append({
+            "id": "pay_yourself_first",
+            "severity": "success",
+            "title": "Ritual Quincenal: Págate Primero & Money Date",
+            "message": f"Racha activa de {summary['saving_streak_weeks']} semanas. Separa el ahorro antes de gastar y revisa el balance común.",
+            "action": "Ejecuta un aporte rápido desde Bolsillos y Metas 2027.",
+        })
+    else:
+        alerts.append({
+            "id": "pay_yourself_first",
+            "severity": "info",
+            "title": "Recordatorio Págate Primero (Quincenas 1 y 15)",
+            "message": f"Dinero Libre Real del mes: ${summary['free_money_cop']:,.0f} COP · Próximo Money Date el día 28.",
+            "action": "Mantén tu racha ética de ahorro semanal.",
+        })
+
+    return alerts
+
+
+def compute_cashflow_projection(
+    config: dict[str, Any],
+    summary: dict[str, Any],
+    goals: list[dict[str, Any]],
+    ant_reduction_pct: float = 0.0,
+    extra_monthly_saving_cop: float = 0.0,
+    income_delta_pct: float = 0.0,
+    yield_ea: float = 9.75,
+) -> dict[str, Any]:
+    """Proyecta 12 meses de 2027 (Base vs What-If) con rendimiento neto Colombia (7% retención)."""
+    fx = config.get("fx_rates", {"USD_COP": 3396.0, "BRL_COP": 596.5})
+    base_income = summary["income_cop"] or 8600000.0
+    base_needs = summary["needs_cop"]
+    base_wants = summary["wants_cop"]
+    base_saving = max(0.0, summary["savings_cop"])
+    ant_month = summary["ant_expenses"]["month_cop"]
+
+    ea_dec = max(0.0, float(yield_ea)) / 100.0
+    monthly_rate = (1.0 + ea_dec) ** (1.0 / 12.0) - 1.0 if ea_dec > 0 else 0.0
+
+    init_pool = sum(float(g.get("current_amount_cop", 0.0)) for g in goals)
+    total_goals_target_cop = sum(to_cop(g["target_amount"], g["currency"], fx) for g in goals)
+
+    ant_saved = ant_month * (min(100.0, max(0.0, float(ant_reduction_pct))) / 100.0)
+    whatif_income = base_income * (1.0 + float(income_delta_pct) / 100.0)
+    whatif_wants = max(0.0, base_wants - ant_saved)
+    whatif_monthly_saving = base_saving + ant_saved + float(extra_monthly_saving_cop) + max(0.0, whatif_income - base_income) * 0.5
+
+    acc_base = init_pool
+    acc_whatif = init_pool
+    months_data = []
+    month_labels = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+
+    for idx in range(12):
+        # Prima legal Colombia en junio y diciembre (50% salario mensual estimado en What-If y Base)
+        prima_bonus = base_income * 0.5 if idx in (5, 11) else 0.0
+        inc_m = base_income + prima_bonus
+        inc_w = whatif_income + (whatif_income * 0.5 if idx in (5, 11) else 0.0)
+        sav_b_m = base_saving + prima_bonus * 0.45
+        sav_w_m = whatif_monthly_saving + (whatif_income * 0.5 * 0.55 if idx in (5, 11) else 0.0)
+
+        int_b = acc_base * monthly_rate * (1.0 - WITHHOLDING_TAX_YIELD)
+        int_w = acc_whatif * monthly_rate * (1.0 - WITHHOLDING_TAX_YIELD)
+        acc_base += sav_b_m + int_b
+        acc_whatif += sav_w_m + int_w
+
+        months_data.append({
+            "month": f"2027-{idx + 1:02d}",
+            "label": month_labels[idx],
+            "has_prima": idx in (5, 11),
+            "income_base_cop": round(inc_m, 2),
+            "expenses_base_cop": round(base_needs + base_wants, 2),
+            "saving_base_cop": round(sav_b_m, 2),
+            "acc_base_cop": round(acc_base, 2),
+            "income_whatif_cop": round(inc_w, 2),
+            "expenses_whatif_cop": round(base_needs + whatif_wants, 2),
+            "saving_whatif_cop": round(sav_w_m, 2),
+            "acc_whatif_cop": round(acc_whatif, 2),
+        })
+
+    extra_year_cop = round(acc_whatif - acc_base, 2)
+    return {
+        "year": 2027,
+        "initial_savings_cop": round(init_pool, 2),
+        "total_goals_target_cop": round(total_goals_target_cop, 2),
+        "final_base_cop": round(acc_base, 2),
+        "final_whatif_cop": round(acc_whatif, 2),
+        "extra_year_cop": extra_year_cop,
+        "extra_year_brl": from_cop(extra_year_cop, "BRL", fx),
+        "extra_year_usd": from_cop(extra_year_cop, "USD", fx),
+        "params": {
+            "ant_reduction_pct": ant_reduction_pct,
+            "extra_monthly_saving_cop": extra_monthly_saving_cop,
+            "income_delta_pct": income_delta_pct,
+            "yield_ea": yield_ea,
+        },
+        "months": months_data,
+    }

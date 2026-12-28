@@ -1,0 +1,218 @@
+"""Capa de persistencia SQLite local con exportación/importación JSON y CSV."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from seed_data import get_demo_seed
+
+
+class FinanceStorage:
+    """Almacén SQLite thread-safe por operación para Finanzas 2027."""
+
+    def __init__(self, db_path: str | Path) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+        self.ensure_seeded()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.db_path))
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_schema(self) -> None:
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS config_kv (
+                    key TEXT PRIMARY KEY,
+                    value_json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS transactions (
+                    id TEXT PRIMARY KEY,
+                    date TEXT NOT NULL,
+                    type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    amount REAL NOT NULL,
+                    currency TEXT NOT NULL,
+                    amount_cop REAL NOT NULL,
+                    category TEXT NOT NULL,
+                    bucket TEXT NOT NULL,
+                    scope TEXT NOT NULL,
+                    payer TEXT NOT NULL,
+                    is_ant_expense INTEGER NOT NULL DEFAULT 0,
+                    recurring INTEGER NOT NULL DEFAULT 0,
+                    notes TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS goals (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    scope TEXT NOT NULL,
+                    target_amount REAL NOT NULL,
+                    currency TEXT NOT NULL,
+                    current_amount_cop REAL NOT NULL,
+                    monthly_contribution_cop REAL NOT NULL,
+                    target_date TEXT NOT NULL,
+                    annual_yield_ea REAL NOT NULL DEFAULT 9.3,
+                    institution TEXT NOT NULL DEFAULT '',
+                    icon TEXT NOT NULL DEFAULT '🎯',
+                    color TEXT NOT NULL DEFAULT '#10b981'
+                );
+                CREATE TABLE IF NOT EXISTS settlements (
+                    id TEXT PRIMARY KEY,
+                    month TEXT NOT NULL,
+                    date TEXT NOT NULL,
+                    from_member TEXT NOT NULL,
+                    to_member TEXT NOT NULL,
+                    amount_cop REAL NOT NULL,
+                    split_mode TEXT NOT NULL,
+                    notes TEXT NOT NULL DEFAULT ''
+                );
+                """
+            )
+
+    def ensure_seeded(self) -> None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value_json FROM config_kv WHERE key = 'profile_config'").fetchone()
+            if row is None:
+                self.import_state(get_demo_seed())
+
+    def reset_demo(self) -> dict[str, Any]:
+        seed = get_demo_seed()
+        self.import_state(seed)
+        return self.export_state()
+
+    def get_config(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value_json FROM config_kv WHERE key = 'profile_config'").fetchone()
+            if not row:
+                return get_demo_seed()["config"]
+            return json.loads(row["value_json"])
+
+    def save_config(self, config: dict[str, Any]) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO config_kv (key, value_json) VALUES ('profile_config', ?)",
+                (json.dumps(config, ensure_ascii=False),),
+            )
+        return config
+
+    def list_transactions(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM transactions ORDER BY date DESC, id DESC").fetchall()
+            result = []
+            for r in rows:
+                d = dict(r)
+                d["is_ant_expense"] = bool(d["is_ant_expense"])
+                d["recurring"] = bool(d["recurring"])
+                result.append(d)
+            return result
+
+    def upsert_transaction(self, tx: dict[str, Any]) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO transactions
+                (id, date, type, title, amount, currency, amount_cop, category, bucket,
+                 scope, payer, is_ant_expense, recurring, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    tx["id"], tx["date"], tx["type"], tx["title"], float(tx["amount"]),
+                    tx["currency"], float(tx["amount_cop"]), tx["category"], tx["bucket"],
+                    tx["scope"], tx["payer"], 1 if tx.get("is_ant_expense") else 0,
+                    1 if tx.get("recurring") else 0, tx.get("notes", ""),
+                ),
+            )
+        return tx
+
+    def delete_transaction(self, tx_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
+            return cur.rowcount > 0
+
+    def list_goals(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM goals ORDER BY target_date ASC, id ASC").fetchall()
+            return [dict(r) for r in rows]
+
+    def upsert_goal(self, goal: dict[str, Any]) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO goals
+                (id, name, scope, target_amount, currency, current_amount_cop,
+                 monthly_contribution_cop, target_date, annual_yield_ea, institution, icon, color)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    goal["id"], goal["name"], goal["scope"], float(goal["target_amount"]),
+                    goal["currency"], float(goal["current_amount_cop"]),
+                    float(goal["monthly_contribution_cop"]), goal["target_date"],
+                    float(goal.get("annual_yield_ea", 9.3)), goal.get("institution", ""),
+                    goal.get("icon", "🎯"), goal.get("color", "#10b981"),
+                ),
+            )
+        return goal
+
+    def delete_goal(self, goal_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM goals WHERE id = ?", (goal_id,))
+            return cur.rowcount > 0
+
+    def list_settlements(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM settlements ORDER BY date DESC, id DESC").fetchall()
+            return [dict(r) for r in rows]
+
+    def add_settlement(self, stl: dict[str, Any]) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO settlements
+                (id, month, date, from_member, to_member, amount_cop, split_mode, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    stl["id"], stl["month"], stl["date"], stl["from_member"],
+                    stl["to_member"], float(stl["amount_cop"]), stl["split_mode"],
+                    stl.get("notes", ""),
+                ),
+            )
+        return stl
+
+    def export_state(self) -> dict[str, Any]:
+        return {
+            "config": self.get_config(),
+            "transactions": self.list_transactions(),
+            "goals": self.list_goals(),
+            "settlements": self.list_settlements(),
+        }
+
+    def import_state(self, state: dict[str, Any]) -> dict[str, Any]:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM config_kv")
+            conn.execute("DELETE FROM transactions")
+            conn.execute("DELETE FROM goals")
+            conn.execute("DELETE FROM settlements")
+        self.save_config(state.get("config", get_demo_seed()["config"]))
+        for tx in state.get("transactions", []):
+            self.upsert_transaction(tx)
+        for g in state.get("goals", []):
+            self.upsert_goal(g)
+        for s in state.get("settlements", []):
+            self.add_settlement(s)
+        return self.export_state()
+
+    def export_transactions_csv(self) -> str:
+        txs = self.list_transactions()
+        buf = io.StringIO()
+        fields = [
+            "id", "date", "type", "title", "amount", "currency", "amount_cop",
+            "category", "bucket", "scope", "payer", "is_ant_expense", "recurring", "notes",
+        ]
+        writer = csv.DictWriter(buf, fieldnames=fields)
+        writer.writeheader()
+        for tx in txs:
+            writer.writerow({k: tx.get(k, "") for k in fields})
+        return buf.getvalue()

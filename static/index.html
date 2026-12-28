@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Finanzas 2027 Colombia — Individual & Pareja</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">F27</div>
+        <div>
+          <div class="brand-title">Finanzas 2027</div>
+          <div class="brand-sub">Colombia · COP / USD / BRL</div>
+        </div>
+      </div>
+      <nav class="nav" id="main-nav">
+        <button class="nav-btn active" data-view="dashboard">📊 Dashboard Ejecutivo</button>
+        <button class="nav-btn" data-view="transactions">🧾 Movimientos & Hormiga</button>
+        <button class="nav-btn" data-view="couple">💑 Centro de Pareja</button>
+        <button class="nav-btn" data-view="goals">🎯 Bolsillos & Metas 2027</button>
+        <button class="nav-btn" data-view="projection">📈 Flujo & Proyección 2027</button>
+        <button class="nav-btn" data-view="settings">⚙️ Ajustes & Exportación</button>
+      </nav>
+      <div class="sidebar-foot" id="sidebar-fx-box">
+        <strong>Tasas Dic 2026 (Ref.)</strong><br />
+        1 USD = <span class="mono" id="sb-usd">3.396</span> COP<br />
+        1 BRL = <span class="mono" id="sb-brl">596,5</span> COP<br />
+        Exención 4x1000: 350 UVT/mes
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="view-heading">Dashboard Ejecutivo</h1>
+          <p id="view-subheading">Plan financiero 2027 · Págate Primero + 50/30/20 + Money Date</p>
+        </div>
+        <div class="topbar-actions">
+          <div class="segmented" id="mode-switch" title="Cambiar vista Individual o En Pareja">
+            <button class="seg-opt" data-mode="individual">👤 Individual</button>
+            <button class="seg-opt active" data-mode="pareja">💑 En Pareja</button>
+          </div>
+          <div class="segmented" id="currency-switch" title="Moneda de visualización">
+            <button class="seg-opt active" data-cur="COP">COP</button>
+            <button class="seg-opt" data-cur="USD">USD</button>
+            <button class="seg-opt" data-cur="BRL">BRL</button>
+          </div>
+          <button class="btn btn-primary" id="btn-open-tx">+ Movimiento</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- 1. DASHBOARD EJECUTIVO -->
+        <section class="view active" id="view-dashboard">
+          <div class="grid-kpi" id="kpi-grid"></div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Regla 50 / 30 / 20 Flexible</h3>
+                  <div class="card-sub" id="rule-caption">Real del mes vs objetivo configurado</div>
+                </div>
+                <span class="pill pill-emerald" id="streak-pill">🔥 Racha 7 sem</span>
+              </div>
+              <div id="rule-bars"></div>
+              <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap" id="preset-quick-btns">
+                <button class="btn btn-sm" data-preset="estandar">Estándar 50/30/20</button>
+                <button class="btn btn-sm" data-preset="acelerado">Acelerado 50/20/30</button>
+                <button class="btn btn-sm" data-preset="austeridad">Austeridad 60/15/25</button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Alertas Inteligentes & Psicología del Ahorro</h3>
+                  <div class="card-sub">6 reglas deterministas en vivo</div>
+                </div>
+                <span class="pill pill-cyan" id="alerts-count-pill">0 alertas</span>
+              </div>
+              <div class="alert-list" id="alerts-list"></div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Detector de Gastos Hormiga (Micro-leaks)</h3>
+                  <div class="card-sub">Costo anualizado y equivalencia para Viaje Brasil 2027</div>
+                </div>
+                <span class="pill pill-amber" id="dash-ant-pill">0 BRL/año</span>
+              </div>
+              <div id="dash-ant-body"></div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Resumen Bolsillos 2027</h3>
+                  <div class="card-sub">Avance hacia tus metas clave</div>
+                </div>
+                <button class="btn btn-sm" data-jump="goals">Ver bolsillos →</button>
+              </div>
+              <div id="dash-goals-mini"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. MOVIMIENTOS Y GASTOS HORMIGA -->
+        <section class="view" id="view-transactions">
+          <div class="grid-3" id="tx-ant-kpis"></div>
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Libro de Movimientos</h3>
+                <div class="card-sub">Filtra por ámbito (Mío/Tuyo/Nuestro), tipo o gastos hormiga</div>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-open-tx-2">+ Nuevo movimiento</button>
+            </div>
+            <div class="filters-row">
+              <input type="search" id="tx-search" placeholder="Buscar por título o categoría..." style="min-width:220px;flex:1" />
+              <select id="tx-filter-scope">
+                <option value="all">Todos los ámbitos</option>
+                <option value="ours">Nuestro (Común)</option>
+                <option value="mine">Mío (Cristian)</option>
+                <option value="yours">Tuyo (Pareja)</option>
+              </select>
+              <select id="tx-filter-type">
+                <option value="all">Todos los tipos</option>
+                <option value="income">Ingresos</option>
+                <option value="expense">Gastos</option>
+                <option value="saving">Ahorro / Metas</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#fcd34d;cursor:pointer">
+                <input type="checkbox" id="tx-filter-ant" /> Solo gastos hormiga 🐜
+              </label>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Fecha</th><th>Concepto</th><th>Ámbito</th><th>Pagó</th><th>Categoría / Cubeta</th><th>Monto</th><th>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tx-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. CENTRO DE PAREJA -->
+        <section class="view" id="view-couple">
+          <div class="card" style="margin-bottom:16px">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Simulador de Reparto en Vivo: Proporcional vs 50/50 vs Personalizado</h3>
+                <div class="card-sub">Haz clic en un modelo para activarlo · Fórmula: saldo_neto_A = Pagado_Real_Comun_A - Cuota_Esperada_A</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px">
+                <span class="card-sub">Custom A: <strong class="mono" id="custom-ratio-lbl">60%</strong></span>
+                <input type="range" id="custom-ratio-slider" min="20" max="80" value="60" style="width:110px" />
+              </div>
+            </div>
+            <div class="grid-3" id="couple-models-grid" style="margin-bottom:0"></div>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Conciliación Mensual (Money Date)</h3>
+                  <div class="card-sub" id="couple-settle-sub">Transferencia exacta para dejar el mes en $0</div>
+                </div>
+                <button class="btn btn-primary btn-sm" id="btn-settle-month">✅ Saldar Mes</button>
+              </div>
+              <div id="couple-settlement-box"></div>
+              <div style="margin-top:16px">
+                <div class="card-sub" style="margin-bottom:8px;font-weight:700">Gastos comunes que superan umbral de consenso</div>
+                <div id="couple-consensus-list"></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Sistema Mixto: Tuyo / Mío / Nuestro</h3>
+                  <div class="card-sub">3 cubetas con autonomía personal y transparencia común</div>
+                </div>
+              </div>
+              <div id="buckets-donut"></div>
+              <div style="margin-top:16px">
+                <div class="card-sub" style="margin-bottom:8px;font-weight:700">Historial de conciliaciones Money Date</div>
+                <div id="settlements-history"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. BOLSILLOS Y METAS 2027 -->
+        <section class="view" id="view-goals">
+          <div class="card-head" style="margin-bottom:14px">
+            <div>
+              <h3 class="card-title" style="font-size:17px">Sobres y Metas 2027 (Multi-moneda COP / BRL / USD)</h3>
+              <div class="card-sub">Aporte rápido Págate Primero + hitos 25% / 50% / 75% / 100%</div>
+            </div>
+            <button class="btn btn-primary btn-sm" id="btn-open-goal">+ Nueva meta</button>
+          </div>
+          <div class="grid-2" id="goals-grid"></div>
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title">Simulador de Rendimiento E.A. Colombia (Neto tras 7% Retención)</h3>
+                <div class="card-sub">Compara cuentas vigiladas SFC/Fogafín · Recuerda exención 4x1000 hasta 350 UVT/mes</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap" id="ea-preset-btns"></div>
+            </div>
+            <div class="grid-2" style="margin-bottom:0">
+              <div>
+                <div class="form-grid">
+                  <div class="field"><label>Capital inicial (COP)</label><input type="number" id="sim-init" value="4250000" step="100000" /></div>
+                  <div class="field"><label>Aporte mensual (COP)</label><input type="number" id="sim-monthly" value="950000" step="50000" /></div>
+                  <div class="field"><label>Plazo (meses)</label><input type="number" id="sim-months" value="12" min="1" max="60" /></div>
+                  <div class="field"><label>Tasa E.A. (%)</label><input type="number" id="sim-ea" value="11.0" step="0.1" min="0" max="25" /></div>
+                </div>
+              </div>
+              <div id="sim-result-box" class="card" style="background:rgba(15,23,42,0.55)"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. FLUJO DE CAJA Y PROYECCIÓN 2027 -->
+        <section class="view" id="view-projection">
+          <div class="grid-3" id="proj-kpis"></div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Simulador What-If 2027</h3>
+                  <div class="card-sub">Ajusta hábitos en vivo y mide el impacto a diciembre 2027</div>
+                </div>
+              </div>
+              <div class="slider-row">
+                <div class="bar-labels"><span>Recorte de Gastos Hormiga</span><strong class="mono" id="wf-ant-val">40%</strong></div>
+                <input type="range" id="wf-ant" min="0" max="100" value="40" />
+              </div>
+              <div class="slider-row">
+                <div class="bar-labels"><span>Ahorro extra mensual (Págate Primero)</span><strong class="mono" id="wf-extra-val">$250.000 COP</strong></div>
+                <input type="range" id="wf-extra" min="0" max="2000000" step="50000" value="250000" />
+              </div>
+              <div class="slider-row">
+                <div class="bar-labels"><span>Variación de ingresos (freelance / bono)</span><strong class="mono" id="wf-inc-val">+10%</strong></div>
+                <input type="range" id="wf-inc" min="-20" max="50" step="5" value="10" />
+              </div>
+              <div class="slider-row">
+                <div class="bar-labels"><span>Rendimiento promedio cuenta Colombia E.A.</span><strong class="mono" id="wf-ea-val">10.0% E.A.</strong></div>
+                <input type="range" id="wf-ea" min="0" max="15" step="0.25" value="10" />
+              </div>
+              <div class="card-sub">Incluye primas legales de junio y diciembre (Colombia) y retención del 7% sobre intereses.</div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">Curva de Ahorro Acumulado 2027 (12 Meses)</h3>
+                  <div class="card-sub">Escenario Base vs Escenario What-If frente a tus Metas 2027</div>
+                </div>
+              </div>
+              <div id="proj-chart"></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 class="card-title">Tabla Flujo de Caja Mensual 2027</h3></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Mes</th><th>Ingreso What-If</th><th>Gastos What-If</th><th>Ahorro Mes</th><th>Acumulado Base</th><th>Acumulado What-If</th></tr></thead>
+                <tbody id="proj-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. AJUSTES, TASAS Y EXPORTACIÓN -->
+        <section class="view" id="view-settings">
+          <div class="grid-2">
+            <form class="card" id="settings-form">
+              <div class="card-head">
+                <div><h3 class="card-title">Parámetros Colombia 2027 & Pareja</h3><div class="card-sub">Tasas FX editables, ingresos base y umbrales</div></div>
+                <button class="btn btn-primary btn-sm" type="submit">Guardar ajustes</button>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label>Tasa 1 USD en COP</label><input type="number" id="cfg-usd" step="1" /></div>
+                <div class="field"><label>Tasa 1 BRL en COP</label><input type="number" id="cfg-brl" step="0.5" /></div>
+                <div class="field"><label>Nombre Miembro A</label><input type="text" id="cfg-name-a" /></div>
+                <div class="field"><label>Ingreso Mensual A (COP)</label><input type="number" id="cfg-inc-a" step="50000" /></div>
+                <div class="field"><label>Nombre Miembro B</label><input type="text" id="cfg-name-b" /></div>
+                <div class="field"><label>Ingreso Mensual B (COP)</label><input type="number" id="cfg-inc-b" step="50000" /></div>
+                <div class="field"><label>Umbral Gasto Hormiga (COP)</label><input type="number" id="cfg-ant-th" step="1000" /></div>
+                <div class="field"><label>Umbral Consenso Pareja (COP)</label><input type="number" id="cfg-shared-th" step="10000" /></div>
+                <div class="field"><label>% Necesidades</label><input type="number" id="cfg-r-needs" min="10" max="80" /></div>
+                <div class="field"><label>% Deseos</label><input type="number" id="cfg-r-wants" min="5" max="60" /></div>
+                <div class="field"><label>% Ahorro</label><input type="number" id="cfg-r-savings" min="5" max="70" /></div>
+                <div class="field"><label>Día del mes (simulación Safe-to-Spend)</label><input type="number" id="cfg-day" min="1" max="31" /></div>
+              </div>
+            </form>
+            <div class="card">
+              <div class="card-head"><div><h3 class="card-title">Respaldo, Portabilidad & Datos Demo</h3><div class="card-sub">Exporta tus movimientos o restaura el escenario semilla 2027</div></div></div>
+              <div style="display:flex;flex-direction:column;gap:12px">
+                <div style="display:flex;gap:10px;flex-wrap:wrap">
+                  <a class="btn btn-cyan" href="/api/export/json" download>⬇ Exportar Backup JSON</a>
+                  <a class="btn" href="/api/export/csv" download>⬇ Exportar Movimientos CSV</a>
+                </div>
+                <div class="field">
+                  <label>Importar Backup JSON</label>
+                  <input type="file" id="import-json-file" accept="application/json,.json" />
+                </div>
+                <hr style="border:0;border-top:1px solid var(--border);margin:6px 0" />
+                <div>
+                  <div class="card-sub" style="margin-bottom:8px">Restaura los 22 movimientos demo, 4 bolsillos (incl. Brasil 2027) y configuración inicial Colombia 2027.</div>
+                  <button class="btn btn-danger" id="btn-reset-demo" type="button">♻️ Restaurar datos demo 2027</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL MOVIMIENTO -->
+  <div class="modal-bg" id="modal-tx">
+    <form class="modal" id="tx-form">
+      <div class="card-head"><h3 class="card-title" id="tx-modal-title">Nuevo movimiento</h3><button class="btn btn-sm" type="button" data-close="modal-tx">✕</button></div>
+      <input type="hidden" id="tx-id" />
+      <div class="form-grid">
+        <div class="field"><label>Tipo</label><select id="tx-type"><option value="expense">Gasto</option><option value="income">Ingreso</option><option value="saving">Ahorro / Meta</option></select></div>
+        <div class="field"><label>Fecha</label><input type="date" id="tx-date" required /></div>
+        <div class="field full"><label>Concepto</label><input type="text" id="tx-title" placeholder="Ej. Café, Mercado hogar, Quincena..." required /></div>
+        <div class="field"><label>Monto</label><input type="number" id="tx-amount" step="0.01" min="0.01" required /></div>
+        <div class="field"><label>Moneda</label><select id="tx-currency"><option value="COP">COP</option><option value="USD">USD</option><option value="BRL">BRL</option></select></div>
+        <div class="field"><label>Categoría</label><input type="text" id="tx-category" placeholder="Mercado, Cafetería, Salidas..." required /></div>
+        <div class="field"><label>Cubeta 50/30/20</label><select id="tx-bucket"><option value="needs">Necesidades (50%)</option><option value="wants" selected>Deseos (30%)</option><option value="savings">Ahorro (20%)</option></select></div>
+        <div class="field"><label>Ámbito Pareja</label><select id="tx-scope"><option value="ours">Nuestro (Común)</option><option value="mine">Mío (A)</option><option value="yours">Tuyo (B)</option></select></div>
+        <div class="field"><label>Pagó / Recibió</label><select id="tx-payer"><option value="A">Cristian (A)</option><option value="B">Pareja (B)</option></select></div>
+        <div class="field full"><label>Notas</label><input type="text" id="tx-notes" placeholder="Opcional" /></div>
+        <div class="field full"><div class="nudge-box" id="tx-nudge"></div></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
+        <button class="btn" type="button" data-close="modal-tx">Cancelar</button>
+        <button class="btn btn-primary" type="submit">Guardar movimiento</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL APORTE PÁGATE PRIMERO -->
+  <div class="modal-bg" id="modal-contrib">
+    <form class="modal" id="contrib-form">
+      <div class="card-head"><h3 class="card-title" id="contrib-title">Aporte Págate Primero</h3><button class="btn btn-sm" type="button" data-close="modal-contrib">✕</button></div>
+      <input type="hidden" id="contrib-goal-id" />
+      <div class="form-grid">
+        <div class="field"><label>Monto a aportar</label><input type="number" id="contrib-amount" value="250000" min="1" step="10000" required /></div>
+        <div class="field"><label>Moneda</label><select id="contrib-currency"><option value="COP">COP</option><option value="BRL">BRL</option><option value="USD">USD</option></select></div>
+        <div class="field full"><label>Quien aporta</label><select id="contrib-payer"><option value="A">Cristian (A)</option><option value="B">Pareja (B)</option></select></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
+        <button class="btn" type="button" data-close="modal-contrib">Cancelar</button>
+        <button class="btn btn-primary" type="submit">Aportar ahora</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL NUEVA META -->
+  <div class="modal-bg" id="modal-goal">
+    <form class="modal" id="goal-form">
+      <div class="card-head"><h3 class="card-title">Nueva Meta / Bolsillo 2027</h3><button class="btn btn-sm" type="button" data-close="modal-goal">✕</button></div>
+      <div class="form-grid">
+        <div class="field full"><label>Nombre de la meta</label><input type="text" id="g-name" placeholder="Ej. Viaje Brasil 2027, PC nuevo..." required /></div>
+        <div class="field"><label>Meta objetivo</label><input type="number" id="g-target" min="1" step="any" required /></div>
+        <div class="field"><label>Moneda</label><select id="g-currency"><option value="COP">COP</option><option value="BRL">BRL</option><option value="USD">USD</option></select></div>
+        <div class="field"><label>Ahorro actual (COP)</label><input type="number" id="g-current" value="0" min="0" step="50000" /></div>
+        <div class="field"><label>Aporte mensual (COP)</label><input type="number" id="g-monthly" value="300000" min="0" step="50000" /></div>
+        <div class="field"><label>Fecha objetivo</label><input type="date" id="g-date" value="2027-12-01" required /></div>
+        <div class="field"><label>Tasa E.A. (%)</label><input type="number" id="g-ea" value="9.3" step="0.1" min="0" max="25" /></div>
+        <div class="field"><label>Ámbito</label><select id="g-scope"><option value="ours">Nuestro (Pareja)</option><option value="mine">Mío (A)</option><option value="yours">Tuyo (B)</option></select></div>
+        <div class="field"><label>Icono</label><input type="text" id="g-icon" value="🎯" maxlength="4" /></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
+        <button class="btn" type="button" data-close="modal-goal">Cancelar</button>
+        <button class="btn btn-primary" type="submit">Crear bolsillo</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="/static/charts.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
