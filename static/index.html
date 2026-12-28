@@ -2,17 +2,20 @@
 <html lang="es" data-theme="warm-light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#F05B53" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#FAFAFA" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Finanzas 2027 Colombia — Individual & Pareja</title>
+  <meta name="apple-mobile-web-app-title" content="Finanzas 2027" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>Finanzas 2027 Colombia — Individual &amp; Pareja</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=monai4" />
+  <link rel="stylesheet" href="/static/styles.css?v=monai5" />
 </head>
 <body>
   <div class="layout">
@@ -24,13 +27,13 @@
           <div class="brand-sub">Colombia · COP / USD / BRL</div>
         </div>
       </div>
-      <nav class="nav" id="main-nav">
-        <button class="nav-btn active" data-view="dashboard">📊 Dashboard Ejecutivo</button>
-        <button class="nav-btn" data-view="transactions">🧾 Movimientos & Hormiga</button>
-        <button class="nav-btn" data-view="couple">💑 Centro de Pareja</button>
-        <button class="nav-btn" data-view="goals">🎯 Bolsillos & Metas 2027</button>
-        <button class="nav-btn" data-view="projection">📈 Flujo & Proyección 2027</button>
-        <button class="nav-btn" data-view="settings">⚙️ Ajustes & Exportación</button>
+      <nav class="nav" id="main-nav" aria-label="Navegación principal">
+        <button class="nav-btn active" data-view="dashboard"><span class="nav-ico">📊</span><span class="nav-txt">Dashboard Ejecutivo</span><span class="nav-short">Inicio</span></button>
+        <button class="nav-btn" data-view="transactions"><span class="nav-ico">🧾</span><span class="nav-txt">Movimientos &amp; Hormiga</span><span class="nav-short">Gastos</span></button>
+        <button class="nav-btn" data-view="couple"><span class="nav-ico">💑</span><span class="nav-txt">Centro de Pareja</span><span class="nav-short">Pareja</span></button>
+        <button class="nav-btn" data-view="goals"><span class="nav-ico">🎯</span><span class="nav-txt">Bolsillos &amp; Metas 2027</span><span class="nav-short">Metas</span></button>
+        <button class="nav-btn" data-view="projection"><span class="nav-ico">📈</span><span class="nav-txt">Flujo &amp; Proyección 2027</span><span class="nav-short">2027</span></button>
+        <button class="nav-btn" data-view="settings"><span class="nav-ico">⚙️</span><span class="nav-txt">Ajustes &amp; Exportación</span><span class="nav-short">Ajustes</span></button>
       </nav>
       <div class="sidebar-foot" id="sidebar-fx-box">
         <strong>Tasas Dic 2026 (Ref.)</strong><br />
@@ -286,7 +289,7 @@
                   <div class="field"><label>Tasa E.A. (%)</label><input type="number" id="sim-ea" value="11.0" step="0.1" min="0" max="25" /></div>
                 </div>
               </div>
-              <div id="sim-result-box" class="card" style="background:rgba(15,23,42,0.55)"></div>
+              <div id="sim-result-box" class="card sim-result-card"></div>
             </div>
           </div>
         </section>
@@ -498,7 +501,7 @@
   </div>
 
   <!-- MINI-CHAT PREGÚNTALE A TUS FINANZAS -->
-  <button class="chat-fab" id="chat-fab" type="button">💬 Pregúntale a tus Finanzas</button>
+  <button class="chat-fab" id="chat-fab" type="button" aria-label="Pregúntale a tus Finanzas"><span class="chat-fab-ico">💬</span><span class="chat-fab-txt"> Pregúntale a tus Finanzas</span></button>
   <div class="chat-drawer-bg" id="chat-drawer-bg">
     <aside class="chat-drawer">
       <div class="card-head" style="margin-bottom:0">
@@ -515,7 +518,7 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/static/charts.js?v=monai4"></script>
-  <script src="/static/app.js?v=monai4"></script>
+  <script src="/static/charts.js?v=monai5"></script>
+  <script src="/static/app.js?v=monai5"></script>
 </body>
 </html>

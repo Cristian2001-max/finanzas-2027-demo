@@ -6,7 +6,7 @@
     displayCurrency: 'COP',
     projection: null,
     selectedTag: null,
-    txCompactMode: false,
+    txCompactMode: typeof window !== 'undefined' && window.innerWidth <= 768,
     quickDrafts: [],
     recurringChecked: false,
     deepLinkProcessed: false,
@@ -93,7 +93,9 @@
     const btn = $('btn-theme-toggle');
     if (btn) btn.textContent = isWarm ? '🌙 Oscuro' : '☀️ MonAi';
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', isWarm ? '#F05B53' : '#070b14');
+    if (metaTheme) metaTheme.setAttribute('content', isWarm ? '#FAFAFA' : '#070b14');
+    const metaIosBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (metaIosBar) metaIosBar.setAttribute('content', isWarm ? 'default' : 'black-translucent');
     try { localStorage.setItem('f27_theme_v2', isWarm ? 'warm-light' : 'dark'); } catch (_) {}
   }
   function encodeSyncPayload(obj) {
@@ -136,7 +138,7 @@
     document.querySelectorAll('.nav-btn').forEach(b => {
       const isActive = b.dataset.view === view;
       b.classList.toggle('active', isActive);
-      if (isActive && window.innerWidth <= 960) {
+      if (isActive && window.innerWidth <= 960 && window.innerWidth > 768) {
         b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
       }
     });
@@ -225,10 +227,10 @@
     const ant = s.ant_expenses;
     $('dash-ant-pill').textContent = `${Math.round(ant.annual_brl).toLocaleString('es-CO')} BRL / año`;
     $('dash-ant-body').innerHTML = `
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:10px">
-        <div><div class="card-sub">Este mes (${ant.count})</div><div class="mono" style="font-size:18px;font-weight:800;color:var(--amber)">${fmtMoney(ant.month_cop)}</div></div>
-        <div><div class="card-sub">Anualizado (×12)</div><div class="mono" style="font-size:18px;font-weight:800;color:var(--rose)">${fmtMoney(ant.annual_cop)}</div></div>
-        <div><div class="card-sub">Equiv. Brasil 2027</div><div class="mono" style="font-size:18px;font-weight:800;color:var(--emerald)">R$${Math.round(ant.annual_brl).toLocaleString('es-CO')}</div></div>
+      <div class="ant-mini-grid">
+        <div class="ant-mini-cell"><div class="card-sub">Este mes (${ant.count})</div><div class="mono ant-mini-val" style="color:var(--amber)">${fmtMoney(ant.month_cop)}</div></div>
+        <div class="ant-mini-cell"><div class="card-sub">Anualizado (×12)</div><div class="mono ant-mini-val" style="color:var(--rose)">${fmtMoney(ant.annual_cop)}</div></div>
+        <div class="ant-mini-cell"><div class="card-sub">Equiv. Brasil 2027</div><div class="mono ant-mini-val" style="color:var(--emerald)">R$${Math.round(ant.annual_brl).toLocaleString('es-CO')}</div></div>
       </div>
       <div class="card-sub">Representan el <strong>${ant.pct_income}%</strong> del ingreso mensual (umbral ≤ ${fmtMoney(ant.threshold_cop, false, 'COP')}).</div>`;
 
@@ -333,6 +335,9 @@
 
     const compactEl = $('tx-compact-list');
     const tableWrap = $('tx-table-wrap');
+    if ($('btn-tx-view-mode')) {
+      $('btn-tx-view-mode').textContent = state.txCompactMode ? '📋 Vista Tabla' : '📱 Vista Compacta';
+    }
     if (compactEl && tableWrap) {
       compactEl.style.display = state.txCompactMode ? 'flex' : 'none';
       tableWrap.style.display = state.txCompactMode ? 'none' : 'block';
@@ -374,7 +379,7 @@
         </div>
         <div class="card-sub">${names.A}: <strong>${m.peso_a_pct}%</strong> (${fmtMoney(m.cuota_esperada_a)})</div>
         <div class="card-sub">${names.B}: <strong>${m.peso_b_pct}%</strong> (${fmtMoney(m.cuota_esperada_b)})</div>
-        <div class="mono" style="margin-top:8px;font-weight:700;color:${m.is_settled ? '#6ee7b7' : '#fcd34d'}">
+        <div class="mono" style="margin-top:8px;font-weight:700;color:${m.is_settled ? 'var(--emerald)' : 'var(--amber)'}">
           ${m.is_settled ? 'Saldo $0' : `Transferencia: ${fmtMoney(m.transfer_cop)}`}
         </div>
       </div>`;
@@ -382,9 +387,9 @@
 
     const a = c.active;
     $('couple-settlement-box').innerHTML = `
-      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:12px">
-        <div class="alert-item info"><div class="card-sub">Pagó real en Nuestro (${names.A})</div><div class="mono" style="font-size:17px;font-weight:800">${fmtMoney(a.pagado_real_a)}</div><div class="card-sub">Cuota esperada: ${fmtMoney(a.cuota_esperada_a)}</div></div>
-        <div class="alert-item info"><div class="card-sub">Pagó real en Nuestro (${names.B})</div><div class="mono" style="font-size:17px;font-weight:800">${fmtMoney(a.pagado_real_b)}</div><div class="card-sub">Cuota esperada: ${fmtMoney(a.cuota_esperada_b)}</div></div>
+      <div class="couple-paid-grid">
+        <div class="alert-item info"><div class="card-sub">Pagó real en Nuestro (${names.A})</div><div class="mono couple-paid-val">${fmtMoney(a.pagado_real_a)}</div><div class="card-sub">Cuota esperada: ${fmtMoney(a.cuota_esperada_a)}</div></div>
+        <div class="alert-item info"><div class="card-sub">Pagó real en Nuestro (${names.B})</div><div class="mono couple-paid-val">${fmtMoney(a.pagado_real_b)}</div><div class="card-sub">Cuota esperada: ${fmtMoney(a.cuota_esperada_b)}</div></div>
       </div>
       <div class="alert-item ${a.is_settled ? 'success' : 'warning'}">
         <div class="alert-title">${a.summary}</div>
@@ -1031,7 +1036,7 @@
       }
       appendChatBubble('bot', '¡Hola! Pregúntame sobre tus gastos, micro-fugas hormiga, balance de pareja, metas 2027 o cualquier #hashtag.');
     }
-    if ($('chat-input')) $('chat-input').focus();
+    if ($('chat-input') && window.innerWidth > 768) $('chat-input').focus();
   }
   async function sendChatQuestion(question) {
     const q = String(question || '').trim();
