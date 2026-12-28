@@ -1,18 +1,18 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="warm-light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#070b14" />
+  <meta name="theme-color" content="#F05B53" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>Finanzas 2027 Colombia — Individual &amp; Pareja</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./static/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./static/styles.css?v=monai2" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./static/styles.css?v=monai3" />
 </head>
 <body>
   <div class="layout">
@@ -37,7 +37,7 @@
         1 USD = <span class="mono" id="sb-usd">3.396</span> COP<br />
         1 BRL = <span class="mono" id="sb-brl">596,5</span> COP<br />
         Exención 4x1000: 350 UVT/mes<br />
-        <span style="display:inline-block;margin-top:6px;color:#6ee7b7;font-weight:600">● Modo Estático (localStorage)</span>
+        <span class="static-mode-badge">● Modo Estático (localStorage)</span>
       </div>
     </aside>
 
@@ -57,7 +57,7 @@
             <button class="seg-opt" data-cur="USD">USD</button>
             <button class="seg-opt" data-cur="BRL">BRL</button>
           </div>
-          <button class="btn btn-sm" id="btn-theme-toggle" type="button" title="Cambiar entre tema Oscuro Fintech y Claro Cálido MonAi">☀️ Cálido</button>
+          <button class="btn btn-sm" id="btn-theme-toggle" type="button" title="Cambiar entre tema MonAi y Oscuro Fintech">🌙 Oscuro</button>
           <button class="btn btn-sm" id="btn-open-chat" type="button" title="Pregúntale a tus Finanzas">💬 IA</button>
           <button class="btn btn-primary" id="btn-open-tx">+ Movimiento</button>
         </div>
@@ -512,10 +512,10 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="./js/seed-data.js?v=monai2"></script>
-  <script src="./js/finance-engine.js?v=monai2"></script>
-  <script src="./js/local-api.js?v=monai2"></script>
-  <script src="./static/charts.js?v=monai2"></script>
-  <script src="./static/app.js?v=monai2"></script>
+  <script src="./js/seed-data.js?v=monai3"></script>
+  <script src="./js/finance-engine.js?v=monai3"></script>
+  <script src="./js/local-api.js?v=monai3"></script>
+  <script src="./static/charts.js?v=monai3"></script>
+  <script src="./static/app.js?v=monai3"></script>
 </body>
 </html>

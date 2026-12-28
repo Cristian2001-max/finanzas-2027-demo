@@ -84,13 +84,13 @@
     return '🏷️';
   }
   function applyTheme(theme) {
-    const isWarm = theme === 'warm-light';
+    const isWarm = theme !== 'dark';
     document.documentElement.dataset.theme = isWarm ? 'warm-light' : '';
     const btn = $('btn-theme-toggle');
-    if (btn) btn.textContent = isWarm ? '🌙 Oscuro' : '☀️ Cálido';
+    if (btn) btn.textContent = isWarm ? '🌙 Oscuro' : '☀️ MonAi';
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', isWarm ? '#F05B53' : '#070b14');
-    try { localStorage.setItem('f27_theme', isWarm ? 'warm-light' : 'dark'); } catch (_) {}
+    try { localStorage.setItem('f27_theme_v2', isWarm ? 'warm-light' : 'dark'); } catch (_) {}
   }
   function encodeSyncPayload(obj) {
     const json = JSON.stringify(obj);
@@ -196,9 +196,9 @@
     $('dash-ant-pill').textContent = `${Math.round(ant.annual_brl).toLocaleString('es-CO')} BRL / año`;
     $('dash-ant-body').innerHTML = `
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:10px">
-        <div><div class="card-sub">Este mes (${ant.count})</div><div class="mono" style="font-size:18px;font-weight:800;color:#fcd34d">${fmtMoney(ant.month_cop)}</div></div>
-        <div><div class="card-sub">Anualizado (×12)</div><div class="mono" style="font-size:18px;font-weight:800;color:#fb7185">${fmtMoney(ant.annual_cop)}</div></div>
-        <div><div class="card-sub">Equiv. Brasil 2027</div><div class="mono" style="font-size:18px;font-weight:800;color:#6ee7b7">R$${Math.round(ant.annual_brl).toLocaleString('es-CO')}</div></div>
+        <div><div class="card-sub">Este mes (${ant.count})</div><div class="mono" style="font-size:18px;font-weight:800;color:var(--amber)">${fmtMoney(ant.month_cop)}</div></div>
+        <div><div class="card-sub">Anualizado (×12)</div><div class="mono" style="font-size:18px;font-weight:800;color:var(--rose)">${fmtMoney(ant.annual_cop)}</div></div>
+        <div><div class="card-sub">Equiv. Brasil 2027</div><div class="mono" style="font-size:18px;font-weight:800;color:var(--emerald)">R$${Math.round(ant.annual_brl).toLocaleString('es-CO')}</div></div>
       </div>
       <div class="card-sub">Representan el <strong>${ant.pct_income}%</strong> del ingreso mensual (umbral ≤ ${fmtMoney(ant.threshold_cop, false, 'COP')}).</div>`;
 
@@ -248,9 +248,9 @@
     const ant = state.data.summary.ant_expenses;
     const names = memberNames();
     $('tx-ant-kpis').innerHTML = `
-      <div class="card"><div class="kpi-label">Gastos Hormiga del Mes</div><div class="kpi-val mono" style="color:#fcd34d">${fmtMoney(ant.month_cop)}</div><div class="kpi-meta">${ant.count} micro-gastos · ${ant.pct_income}% del ingreso</div></div>
-      <div class="card"><div class="kpi-label">Fuga Anualizada (12 meses)</div><div class="kpi-val mono" style="color:#fb7185">${fmtMoney(ant.annual_cop)}</div><div class="kpi-meta">Umbral configurado: ≤ ${fmtMoney(ant.threshold_cop, false, 'COP')}</div></div>
-      <div class="card"><div class="kpi-label">Equivalencia Viaje Brasil 2027</div><div class="kpi-val mono" style="color:#6ee7b7">R$${Math.round(ant.annual_brl).toLocaleString('es-CO')} BRL</div><div class="kpi-meta">${Math.round(ant.month_brl)} BRL cada mes a tasa ${fx().BRL_COP} COP</div></div>`;
+      <div class="card"><div class="kpi-label">Gastos Hormiga del Mes</div><div class="kpi-val mono" style="color:var(--amber)">${fmtMoney(ant.month_cop)}</div><div class="kpi-meta">${ant.count} micro-gastos · ${ant.pct_income}% del ingreso</div></div>
+      <div class="card"><div class="kpi-label">Fuga Anualizada (12 meses)</div><div class="kpi-val mono" style="color:var(--rose)">${fmtMoney(ant.annual_cop)}</div><div class="kpi-meta">Umbral configurado: ≤ ${fmtMoney(ant.threshold_cop, false, 'COP')}</div></div>
+      <div class="card"><div class="kpi-label">Equivalencia Viaje Brasil 2027</div><div class="kpi-val mono" style="color:var(--emerald)">R$${Math.round(ant.annual_brl).toLocaleString('es-CO')} BRL</div><div class="kpi-meta">${Math.round(ant.month_brl)} BRL cada mes a tasa ${fx().BRL_COP} COP</div></div>`;
 
     const allTags = Array.from(new Set([...(state.data.all_tags || []), ...((state.data.meta && state.data.meta.suggested_tags) || [])]));
     const chipsEl = $('tx-tag-chips');
@@ -369,7 +369,7 @@
     $('settlements-history').innerHTML = (state.data.settlements || []).map(s => `
       <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid rgba(148,163,184,0.1);font-size:12.5px">
         <span><strong>${s.month}</strong> · ${names[s.from_member]} → ${names[s.to_member]} <span class="card-sub">(${s.split_mode})</span></span>
-        <span class="mono" style="color:#6ee7b7">${fmtMoney(s.amount_cop)}</span>
+        <span class="mono" style="color:var(--emerald)">${fmtMoney(s.amount_cop)}</span>
       </div>`).join('') || '<div class="card-sub">Aún no hay conciliaciones registradas.</div>';
   }
 
@@ -422,11 +422,11 @@
     const r = await api(`/api/yield-simulator?${params}`);
     $('sim-result-box').innerHTML = `
       <div class="card-sub">Saldo proyectado tras ${r.months} meses (${r.annual_yield_ea}% E.A. → ${r.effective_net_ea}% neto)</div>
-      <div class="kpi-val mono" style="color:#6ee7b7">${fmtMoney(r.final_balance_cop)}</div>
+      <div class="kpi-val mono" style="color:var(--emerald)">${fmtMoney(r.final_balance_cop)}</div>
       <div class="card-sub mono" style="margin-bottom:8px">≈ R$${r.final_balance_brl.toLocaleString('es-CO')} BRL · US$${r.final_balance_usd.toLocaleString('es-CO')} USD</div>
       <div class="card-sub">Aportes: <strong class="mono">${fmtMoney(r.total_contributed_cop)}</strong></div>
-      <div class="card-sub">Rendimiento bruto: <strong class="mono">+${fmtMoney(r.gross_interest_cop)}</strong> · Retención 7%: <strong class="mono" style="color:#fb7185">-${fmtMoney(r.withholding_tax_cop)}</strong></div>
-      <div class="card-sub">Rendimiento neto real: <strong class="mono" style="color:#6ee7b7">+${fmtMoney(r.net_interest_cop)}</strong></div>
+      <div class="card-sub">Rendimiento bruto: <strong class="mono">+${fmtMoney(r.gross_interest_cop)}</strong> · Retención 7%: <strong class="mono" style="color:var(--rose)">-${fmtMoney(r.withholding_tax_cop)}</strong></div>
+      <div class="card-sub">Rendimiento neto real: <strong class="mono" style="color:var(--emerald)">+${fmtMoney(r.net_interest_cop)}</strong></div>
       <div class="card-sub" style="margin-top:6px">Exención 4x1000 Colombia (350 UVT): hasta ${fmtMoney(r.gmf_exempt_monthly_cop, false, 'COP')}/mes en cuenta marcada.</div>`;
   }
 
@@ -444,14 +444,14 @@
     state.projection = p;
     $('proj-kpis').innerHTML = `
       <div class="card"><div class="kpi-label">Ahorro Dic 2027 (Base)</div><div class="kpi-val mono">${fmtMoney(p.final_base_cop)}</div><div class="kpi-meta">Incluye saldo inicial ${fmtMoney(p.initial_savings_cop)}</div></div>
-      <div class="card"><div class="kpi-label">Ahorro Dic 2027 (What-If)</div><div class="kpi-val mono" style="color:#6ee7b7">${fmtMoney(p.final_whatif_cop)}</div><div class="kpi-meta">Suma metas 2027: ${fmtMoney(p.total_goals_target_cop)}</div></div>
-      <div class="card"><div class="kpi-label">Ganancia Extra What-If</div><div class="kpi-val mono" style="color:#7dd3fc">+${fmtMoney(p.extra_year_cop)}</div><div class="kpi-meta">Equiv. +R$${Math.round(p.extra_year_brl).toLocaleString('es-CO')} BRL · +US$${Math.round(p.extra_year_usd).toLocaleString('es-CO')}</div></div>`;
+      <div class="card"><div class="kpi-label">Ahorro Dic 2027 (What-If)</div><div class="kpi-val mono" style="color:var(--emerald)">${fmtMoney(p.final_whatif_cop)}</div><div class="kpi-meta">Suma metas 2027: ${fmtMoney(p.total_goals_target_cop)}</div></div>
+      <div class="card"><div class="kpi-label">Ganancia Extra What-If</div><div class="kpi-val mono" style="color:var(--cyan)">+${fmtMoney(p.extra_year_cop)}</div><div class="kpi-meta">Equiv. +R$${Math.round(p.extra_year_brl).toLocaleString('es-CO')} BRL · +US$${Math.round(p.extra_year_usd).toLocaleString('es-CO')}</div></div>`;
     window.FinCharts.renderProjectionChart($('proj-chart'), p, fmtMoney);
     $('proj-tbody').innerHTML = p.months.map(m => `<tr>
       <td><strong>${m.label} 2027</strong> ${m.has_prima ? '<span class="pill pill-cyan">Prima</span>' : ''}</td>
       <td class="mono">${fmtMoney(m.income_whatif_cop)}</td>
       <td class="mono">${fmtMoney(m.expenses_whatif_cop)}</td>
-      <td class="mono" style="color:#6ee7b7">+${fmtMoney(m.saving_whatif_cop)}</td>
+      <td class="mono" style="color:var(--emerald)">+${fmtMoney(m.saving_whatif_cop)}</td>
       <td class="mono">${fmtMoney(m.acc_base_cop)}</td>
       <td class="mono" style="font-weight:700">${fmtMoney(m.acc_whatif_cop)}</td>
     </tr>`).join('');
@@ -576,8 +576,8 @@
   async function loadDashboard() {
     state.data = await api('/api/dashboard');
     state.displayCurrency = state.data.config.display_currency || 'COP';
-    const savedTheme = (() => { try { return localStorage.getItem('f27_theme'); } catch (_) { return null; } })();
-    applyTheme(savedTheme || state.data.config.theme || 'dark');
+    const savedTheme = (() => { try { return localStorage.getItem('f27_theme_v2'); } catch (_) { return null; } })();
+    applyTheme(savedTheme || 'warm-light');
     renderAll();
     if (!state.recurringChecked) {
       state.recurringChecked = true;
@@ -914,8 +914,9 @@
     $('btn-theme-toggle').addEventListener('click', async () => {
       const next = document.documentElement.dataset.theme === 'warm-light' ? 'dark' : 'warm-light';
       applyTheme(next);
+      if (state.data) renderAll();
       try { state.data = await api('/api/config', { method: 'PUT', body: JSON.stringify({ theme: next }) }); } catch (_) {}
-      toast(next === 'warm-light' ? '☀️ Tema Claro Cálido MonAi activado' : '🌙 Tema Oscuro Fintech activado');
+      toast(next === 'warm-light' ? '☀️ Tema MonAi activado' : '🌙 Tema Oscuro Fintech activado');
     });
   }
   if ($('btn-tx-view-mode')) {

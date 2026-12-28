@@ -19,7 +19,7 @@
     ant_expense_threshold_cop: 35000.0,
     emergency_target_months: 6,
     saving_streak_weeks: 7,
-    theme: 'dark',
+    theme: 'warm-light',
     rollover_enabled: false,
     rollover_carry_cop: 185000.0,
     category_budgets_cop: {
