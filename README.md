@@ -11,6 +11,12 @@ C:\Users\Usuario\.gemini\antigravity\scratch\asistente-local\.venv\Scripts\pytho
 
 Abrir en el navegador: `http://127.0.0.1:8087`
 
+## Versión Estática (GitHub Pages)
+
+El archivo raíz `index.html` incluye el motor financiero completo portado a JavaScript puro (`js/seed-data.js`, `js/finance-engine.js`, `js/local-api.js`) con persistencia en `localStorage`, exportación/importación JSON/CSV local y rutas relativas (`./...`) listas para GitHub Pages:
+
+- Demo en vivo: `https://cristian2001-max.github.io/finanzas-2027-demo/`
+
 ## Pruebas automatizadas
 
 ```powershell
