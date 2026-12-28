@@ -104,6 +104,13 @@
       for (const [k, v] of Object.entries(defaults)) {
         if (!(k in loaded)) loaded[k] = cloneDeep(v);
       }
+      const prof = String(loaded.active_profile || 'A').toUpperCase();
+      loaded.active_profile = (prof === 'A' || prof === 'B') ? prof : 'A';
+      if (Array.isArray(loaded.members)) {
+        loaded.members.forEach((m) => {
+          if (m && m.id === 'B' && String(m.name || '').trim() === 'Pareja') m.name = 'Jenni';
+        });
+      }
       return loaded;
     }
 
@@ -306,17 +313,19 @@
   function createLocalRouter(storage) {
     const { engine } = getDeps();
 
-    function buildDashboard(month = null, mode = null) {
+    function buildDashboard(month = null, mode = null, profile = null) {
       const config = storage.getConfig();
       const activeMonth = month || config.active_month || '2027-01';
       const activeMode = mode || config.mode || 'pareja';
+      const rawProf = String(profile || config.active_profile || 'A').toUpperCase();
+      const activeProfile = (rawProf === 'A' || rawProf === 'B') ? rawProf : 'A';
       const txs = storage.listTransactions();
       const goals = storage.listGoals();
       const settlements = storage.listSettlements();
 
       const couple = engine.computeCoupleSettlement(config, txs, settlements, activeMonth);
-      const summary = engine.computeSummary(config, txs, goals, activeMonth, activeMode);
-      const catBudgets = engine.computeCategoryBudgets(config, txs, activeMonth, activeMode);
+      const summary = engine.computeSummary(config, txs, goals, activeMonth, activeMode, activeProfile);
+      const catBudgets = engine.computeCategoryBudgets(config, txs, activeMonth, activeMode, activeProfile);
       const evalGoals = engine.evaluateGoals(goals, config, activeMonth);
       const alerts = engine.computeAlerts(config, summary, couple, evalGoals, catBudgets);
       const cashflow = engine.computeCashflowProjection(config, summary, goals);
@@ -407,7 +416,7 @@
         return jsonResp({ status: 'ok', app: 'finanzas-2027-demo', mode: 'static-localStorage' });
       }
       if (m === 'GET' && path === '/api/dashboard') {
-        return jsonResp(buildDashboard(searchParams.get('month'), searchParams.get('mode')));
+        return jsonResp(buildDashboard(searchParams.get('month'), searchParams.get('mode'), searchParams.get('profile')));
       }
       if (m === 'PUT' && path === '/api/config') {
         const payload = parseBody(rawBody);
@@ -419,6 +428,10 @@
             cfg.rule_split = { ...(cfg.rule_split || {}), ...val };
           } else if (key === 'category_budgets_cop' && val && typeof val === 'object') {
             cfg.category_budgets_cop = { ...(cfg.category_budgets_cop || {}), ...val };
+          } else if (key === 'active_profile') {
+            const prof = String(val || '').toUpperCase();
+            if (!['A', 'B'].includes(prof)) return errResp("Perfil inválido: usa 'A' (Cristian) o 'B' (Jenni)", 422);
+            cfg.active_profile = prof;
           } else {
             cfg[key] = val;
           }
@@ -556,7 +569,8 @@
         const txs = storage.listTransactions();
         const goals = storage.listGoals();
         const mode = searchParams.get('mode') || null;
-        const summary = engine.computeSummary(cfg, txs, goals, cfg.active_month || '2027-01', mode);
+        const profile = searchParams.get('profile') || null;
+        const summary = engine.computeSummary(cfg, txs, goals, cfg.active_month || '2027-01', mode, profile);
         return jsonResp(engine.computeCashflowProjection(cfg, summary, goals, {
           ant_reduction_pct: Number(searchParams.get('ant_reduction_pct') || 0),
           extra_monthly_saving_cop: Number(searchParams.get('extra_monthly_saving_cop') || 0),
@@ -611,7 +625,7 @@
         const cfg = storage.getConfig();
         const activeMonth = body.month || cfg.active_month || '2027-01';
         return jsonResp(engine.answerFinanceQuestion(
-          body.question || '', cfg, storage.listTransactions(), storage.listGoals(), storage.listSettlements(), activeMonth, body.mode || null
+          body.question || '', cfg, storage.listTransactions(), storage.listGoals(), storage.listSettlements(), activeMonth, body.mode || null, body.profile || null
         ));
       }
       if (m === 'GET' && path === '/api/couple/sync-export') {

@@ -290,3 +290,80 @@ def test_fastapi_monai_features_tags_ai_insights_and_couple_sync(tmp_path: Path,
     assert r_sync.status_code == 200
     assert r_sync.json()["added_count"] == 1
     assert r_sync.json()["skipped_count"] == 1
+
+
+def test_individual_profiles_cristian_and_jenni(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from finance_engine import (
+        answer_finance_question,
+        compute_category_budgets,
+        parse_natural_transactions,
+    )
+
+    seed = get_demo_seed()
+    cfg = seed["config"]
+    txs = seed["transactions"]
+    goals = seed["goals"]
+
+    # Config por defecto incluye active_profile='A' y perfiles Cristian (A) / Jenni (B)
+    assert cfg["active_profile"] == "A"
+    members_by_id = {m["id"]: m["name"] for m in cfg["members"]}
+    assert members_by_id["A"] == "Cristian"
+    assert members_by_id["B"] == "Jenni"
+
+    # Filtrado real por perfil Cristian (A) vs Jenni (B) en compute_summary
+    s_a = compute_summary(cfg, txs, goals, "2027-01", mode_override="individual", profile_override="A")
+    s_b = compute_summary(cfg, txs, goals, "2027-01", mode_override="individual", profile_override="B")
+    assert s_a["active_profile"] == "A" and s_b["active_profile"] == "B"
+    assert s_a["income_cop"] == 5200000.0
+    assert s_b["income_cop"] == 3400000.0
+    assert s_b["savings_cop"] == 600000.0
+    assert s_b["ant_expenses"]["count"] == 2
+    assert s_b["ant_expenses"]["month_cop"] == 58000.0
+
+    # Presupuestos por categoría filtrados por perfil activo
+    cats_a = {r["category"]: r["spent_cop"] for r in compute_category_budgets(cfg, txs, "2027-01", mode_override="individual", profile_override="A")}
+    cats_b = {r["category"]: r["spent_cop"] for r in compute_category_budgets(cfg, txs, "2027-01", mode_override="individual", profile_override="B")}
+    assert cats_a["Vivienda"] == 1850000.0
+    assert cats_b["Vivienda"] == 0.0
+    assert cats_b["Servicios"] == 420000.0
+    assert cats_a["Servicios"] == 0.0
+
+    # Parser natural en modo Individual con perfil Jenni asigna payer='B' y scope='yours'
+    cfg_jenni = {**cfg, "mode": "individual", "active_profile": "B"}
+    parsed_b = parse_natural_transactions("Almuerzo 25000 #efectivo", cfg_jenni)
+    assert len(parsed_b) == 1
+    assert parsed_b[0]["payer"] == "B"
+    assert parsed_b[0]["scope"] == "yours"
+
+    # AI Insights refleja el perfil activo
+    ai_b = answer_finance_question("Resumen del mes", cfg_jenni, txs, goals, [], "2027-01")
+    assert "Jenni" in ai_b["answer"]
+    assert "3,400,000" in ai_b["answer"]
+
+    # Endpoints FastAPI: PUT /api/config active_profile, dashboard, projection, ai-insights y validación 422
+    db_file = tmp_path / "test_profiles.db"
+    monkeypatch.setenv("FINANZAS_2027_DB", str(db_file))
+    import app as app_mod
+    from storage import FinanceStorage
+
+    app_mod.storage = FinanceStorage(db_file)
+    client = TestClient(app_mod.app)
+
+    r_switch = client.put("/api/config", json={"mode": "individual", "active_profile": "B"})
+    assert r_switch.status_code == 200
+    dash_b = r_switch.json()
+    assert dash_b["config"]["mode"] == "individual"
+    assert dash_b["config"]["active_profile"] == "B"
+    assert dash_b["summary"]["active_profile"] == "B"
+    assert dash_b["summary"]["income_cop"] == 3400000.0
+
+    r_proj = client.get("/api/projection")
+    assert r_proj.status_code == 200
+    assert r_proj.json()["months"][0]["income_base_cop"] == 3400000.0
+
+    r_ai = client.post("/api/ai-insights", json={"question": "Resumen general"})
+    assert r_ai.status_code == 200
+    assert "Jenni" in r_ai.json()["answer"]
+
+    r_invalid = client.put("/api/config", json={"active_profile": "Z"})
+    assert r_invalid.status_code == 422

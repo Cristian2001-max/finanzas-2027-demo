@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=monai3" />
+  <link rel="stylesheet" href="/static/styles.css?v=monai4" />
 </head>
 <body>
   <div class="layout">
@@ -50,6 +50,10 @@
           <div class="segmented" id="mode-switch" title="Cambiar vista Individual o En Pareja">
             <button class="seg-opt" data-mode="individual">👤 Individual</button>
             <button class="seg-opt active" data-mode="pareja">💑 En Pareja</button>
+          </div>
+          <div class="segmented profile-switch" id="profile-switch" title="Perfil Individual activo (Cristian o Jenni)" style="display:none">
+            <button class="seg-opt active" data-profile="A" id="profile-opt-a">👨 Cristian</button>
+            <button class="seg-opt" data-profile="B" id="profile-opt-b">👩 Jenni</button>
           </div>
           <div class="segmented" id="currency-switch" title="Moneda de visualización">
             <button class="seg-opt active" data-cur="COP">COP</button>
@@ -160,7 +164,7 @@
                 <option value="all">Todos los ámbitos</option>
                 <option value="ours">Nuestro (Común)</option>
                 <option value="mine">Mío (Cristian)</option>
-                <option value="yours">Tuyo (Pareja)</option>
+                <option value="yours">Tuyo (Jenni)</option>
               </select>
               <select id="tx-filter-type">
                 <option value="all">Todos los tipos</option>
@@ -442,7 +446,7 @@
         <div class="field"><label>Categoría</label><input type="text" id="tx-category" placeholder="Mercado, Cafetería, Salidas..." required /></div>
         <div class="field"><label>Cubeta 50/30/20</label><select id="tx-bucket"><option value="needs">Necesidades (50%)</option><option value="wants" selected>Deseos (30%)</option><option value="savings">Ahorro (20%)</option></select></div>
         <div class="field"><label>Ámbito Pareja</label><select id="tx-scope"><option value="ours">Nuestro (Común)</option><option value="mine">Mío (A)</option><option value="yours">Tuyo (B)</option></select></div>
-        <div class="field"><label>Pagó / Recibió</label><select id="tx-payer"><option value="A">Cristian (A)</option><option value="B">Pareja (B)</option></select></div>
+        <div class="field"><label>Pagó / Recibió</label><select id="tx-payer"><option value="A">Cristian (A)</option><option value="B">Jenni (B)</option></select></div>
         <div class="field full"><label>Hashtags (#tags)</label><input type="text" id="tx-tags" placeholder="Ej. #nu #efectivo #brasil2027" /><div class="tag-chips-bar" id="tx-modal-tag-hints" style="margin:4px 0 0"></div></div>
         <div class="field full"><label>Notas</label><input type="text" id="tx-notes" placeholder="Opcional" /></div>
         <div class="field full"><div class="nudge-box" id="tx-nudge"></div></div>
@@ -462,7 +466,7 @@
       <div class="form-grid">
         <div class="field"><label>Monto a aportar</label><input type="number" id="contrib-amount" value="250000" min="1" step="10000" required /></div>
         <div class="field"><label>Moneda</label><select id="contrib-currency"><option value="COP">COP</option><option value="BRL">BRL</option><option value="USD">USD</option></select></div>
-        <div class="field full"><label>Quien aporta</label><select id="contrib-payer"><option value="A">Cristian (A)</option><option value="B">Pareja (B)</option></select></div>
+        <div class="field full"><label>Quien aporta</label><select id="contrib-payer"><option value="A">Cristian (A)</option><option value="B">Jenni (B)</option></select></div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
         <button class="btn" type="button" data-close="modal-contrib">Cancelar</button>
@@ -511,7 +515,7 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/static/charts.js?v=monai3"></script>
-  <script src="/static/app.js?v=monai3"></script>
+  <script src="/static/charts.js?v=monai4"></script>
+  <script src="/static/app.js?v=monai4"></script>
 </body>
 </html>

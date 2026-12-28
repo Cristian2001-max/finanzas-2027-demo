@@ -8,6 +8,7 @@ from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "mode": "pareja",
+    "active_profile": "A",
     "active_month": "2027-01",
     "current_day_of_month": 18,
     "display_currency": "COP",
@@ -62,7 +63,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     ],
     "members": [
         {"id": "A", "name": "Cristian", "monthly_income": 5200000.0, "color": "#38bdf8"},
-        {"id": "B", "name": "Pareja", "monthly_income": 3400000.0, "color": "#a78bfa"},
+        {"id": "B", "name": "Jenni", "monthly_income": 3400000.0, "color": "#a78bfa"},
     ],
 }
 
@@ -81,13 +82,13 @@ DEFAULT_TRANSACTIONS: list[dict[str, Any]] = [
         "tags": ["quincena", "bancolombia"], "notes": "Ingreso quincenal neto día 15"
     },
     {
-        "id": "tx_inc_b1", "date": "2027-01-01", "type": "income", "title": "Quincena 1 Pareja",
+        "id": "tx_inc_b1", "date": "2027-01-01", "type": "income", "title": "Quincena 1 Jenni",
         "amount": 1700000, "currency": "COP", "amount_cop": 1700000, "category": "Salario",
         "bucket": "needs", "scope": "yours", "payer": "B", "is_ant_expense": False, "recurring": True,
         "tags": ["quincena", "bancolombia"], "notes": "Ingreso quincenal día 1"
     },
     {
-        "id": "tx_inc_b2", "date": "2027-01-15", "type": "income", "title": "Quincena 2 Pareja",
+        "id": "tx_inc_b2", "date": "2027-01-15", "type": "income", "title": "Quincena 2 Jenni",
         "amount": 1700000, "currency": "COP", "amount_cop": 1700000, "category": "Salario",
         "bucket": "needs", "scope": "yours", "payer": "B", "is_ant_expense": False, "recurring": True,
         "tags": ["quincena", "bancolombia"], "notes": "Ingreso quincenal día 15"
@@ -123,7 +124,7 @@ DEFAULT_TRANSACTIONS: list[dict[str, Any]] = [
         "tags": ["nu"], "notes": "Movilidad laboral mensual"
     },
     {
-        "id": "tx_exp_06", "date": "2027-01-07", "type": "expense", "title": "Plan móvil y transporte Pareja",
+        "id": "tx_exp_06", "date": "2027-01-07", "type": "expense", "title": "Plan móvil y transporte Jenni",
         "amount": 210000, "currency": "COP", "amount_cop": 210000, "category": "Transporte",
         "bucket": "needs", "scope": "yours", "payer": "B", "is_ant_expense": False, "recurring": True,
         "tags": ["bancolombia"], "notes": "Plan celular y transporte"

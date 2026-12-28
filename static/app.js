@@ -60,8 +60,12 @@
   function memberNames() {
     const ms = (state.data && state.data.config && state.data.config.members) || [];
     const a = ms.find(m => m.id === 'A') || { name: 'Cristian' };
-    const b = ms.find(m => m.id === 'B') || { name: 'Pareja' };
+    const b = ms.find(m => m.id === 'B') || { name: 'Jenni' };
     return { A: a.name, B: b.name };
+  }
+  function activeProfile() {
+    const p = String((state.data && state.data.config && state.data.config.active_profile) || 'A').toUpperCase();
+    return (p === 'A' || p === 'B') ? p : 'A';
   }
   function catEmoji(category) {
     if (window.FinanzasEngine && window.FinanzasEngine.getCategoryEmoji) {
@@ -153,6 +157,31 @@
     $('sb-usd').textContent = Number(config.fx_rates.USD_COP).toLocaleString('es-CO');
     $('sb-brl').textContent = Number(config.fx_rates.BRL_COP).toLocaleString('es-CO');
     document.querySelectorAll('#mode-switch .seg-opt').forEach(b => b.classList.toggle('active', b.dataset.mode === config.mode));
+    const names = memberNames();
+    const prof = activeProfile();
+    const profSwitch = $('profile-switch');
+    if (profSwitch) {
+      profSwitch.style.display = config.mode === 'individual' ? 'inline-flex' : 'none';
+      if ($('profile-opt-a')) $('profile-opt-a').textContent = `👨 ${names.A}`;
+      if ($('profile-opt-b')) $('profile-opt-b').textContent = `👩 ${names.B}`;
+      profSwitch.querySelectorAll('.seg-opt').forEach(b => b.classList.toggle('active', b.dataset.profile === prof));
+    }
+    const syncOpt = (selId, val, txt) => {
+      const el = $(selId);
+      if (!el) return;
+      const opt = Array.from(el.options).find(o => o.value === val);
+      if (opt) opt.textContent = txt;
+    };
+    syncOpt('tx-filter-scope', 'mine', `Mío (${names.A})`);
+    syncOpt('tx-filter-scope', 'yours', `Tuyo (${names.B})`);
+    syncOpt('tx-payer', 'A', `${names.A} (A)`);
+    syncOpt('tx-payer', 'B', `${names.B} (B)`);
+    syncOpt('contrib-payer', 'A', `${names.A} (A)`);
+    syncOpt('contrib-payer', 'B', `${names.B} (B)`);
+    syncOpt('tx-scope', 'mine', `Mío (${names.A})`);
+    syncOpt('tx-scope', 'yours', `Tuyo (${names.B})`);
+    syncOpt('g-scope', 'mine', `Mío (${names.A})`);
+    syncOpt('g-scope', 'yours', `Tuyo (${names.B})`);
     document.querySelectorAll('#currency-switch .seg-opt').forEach(b => b.classList.toggle('active', b.dataset.cur === state.displayCurrency));
 
     renderDashboard(config, summary, couple, goals, alerts);
@@ -163,7 +192,8 @@
   }
 
   function renderDashboard(config, s, couple, goals, alerts) {
-    const modeTag = config.mode === 'pareja' ? 'Hogar Completo' : `Individual (${memberNames().A})`;
+    const prof = activeProfile();
+    const modeTag = config.mode === 'pareja' ? 'Hogar Completo' : `Individual (${memberNames()[prof]})`;
     const kpis = [
       { label: 'Tasa de Ahorro Real', pill: modeTag, pClass: 'pill-emerald', val: `${s.saving_rate_pct}%`, meta: `Ahorrado: ${fmtMoney(s.savings_cop)} de ${fmtMoney(s.income_cop)}` },
       { label: 'Dinero Libre Real (Págate Primero)', pill: 'Post-Fijos', pClass: 'pill-cyan', val: fmtMoney(s.free_money_cop), meta: `Ingresos - Fijos - Metas · Saldo neto ${fmtMoney(s.net_balance_cop)}` },
@@ -244,7 +274,10 @@
   }
 
   function renderTransactions() {
-    const txs = state.data.transactions || [];
+    const allTxs = state.data.transactions || [];
+    const isInd = state.data.config && state.data.config.mode === 'individual';
+    const prof = activeProfile();
+    const txs = isInd ? allTxs.filter(t => t.payer === prof) : allTxs;
     const ant = state.data.summary.ant_expenses;
     const names = memberNames();
     $('tx-ant-kpis').innerHTML = `
@@ -464,7 +497,7 @@
     $('cfg-brl').value = cfg.fx_rates.BRL_COP;
     $('cfg-name-a').value = mA.name || 'Cristian';
     $('cfg-inc-a').value = mA.monthly_income || 0;
-    $('cfg-name-b').value = mB.name || 'Pareja';
+    $('cfg-name-b').value = mB.name || 'Jenni';
     $('cfg-inc-b').value = mB.monthly_income || 0;
     $('cfg-ant-th').value = cfg.ant_expense_threshold_cop;
     $('cfg-shared-th').value = cfg.shared_alert_threshold_cop;
@@ -560,8 +593,10 @@
     $('tx-currency').value = tx ? tx.currency : 'COP';
     $('tx-category').value = tx ? tx.category : 'General';
     $('tx-bucket').value = tx ? tx.bucket : 'wants';
-    $('tx-scope').value = tx ? tx.scope : (state.data.config.mode === 'pareja' ? 'ours' : 'mine');
-    $('tx-payer').value = tx ? tx.payer : 'A';
+    const prof = activeProfile();
+    const defaultScope = state.data.config.mode === 'pareja' ? 'ours' : (prof === 'B' ? 'yours' : 'mine');
+    $('tx-scope').value = tx ? tx.scope : defaultScope;
+    $('tx-payer').value = tx ? tx.payer : (state.data.config.mode === 'individual' ? prof : 'A');
     if ($('tx-tags')) $('tx-tags').value = tx && tx.tags ? tx.tags.map(t => `#${t}`).join(' ') : '';
     const hintsEl = $('tx-modal-tag-hints');
     if (hintsEl) {
@@ -605,7 +640,9 @@
     const cls = e.target.closest('[data-close]');
     if (cls) { $(cls.dataset.close).classList.remove('open'); return; }
     const mOpt = e.target.closest('#mode-switch .seg-opt');
-    if (mOpt) { state.data = await api('/api/config', { method: 'PUT', body: JSON.stringify({ mode: mOpt.dataset.mode }) }); renderAll(); toast(`Modo cambiado a ${mOpt.dataset.mode === 'pareja' ? 'En Pareja' : 'Individual'}`); return; }
+    if (mOpt) { state.data = await api('/api/config', { method: 'PUT', body: JSON.stringify({ mode: mOpt.dataset.mode }) }); renderAll(); if (state.view === 'projection') runProjection(); toast(mOpt.dataset.mode === 'pareja' ? 'Modo cambiado a En Pareja' : `Modo Individual · ${memberNames()[activeProfile()]}`); return; }
+    const pOpt = e.target.closest('#profile-switch .seg-opt');
+    if (pOpt) { state.data = await api('/api/config', { method: 'PUT', body: JSON.stringify({ active_profile: pOpt.dataset.profile }) }); renderAll(); if (state.view === 'projection') runProjection(); toast(`Perfil Individual: ${memberNames()[pOpt.dataset.profile]}`); return; }
     const cOpt = e.target.closest('#currency-switch .seg-opt');
     if (cOpt) { state.displayCurrency = cOpt.dataset.cur; await api('/api/config', { method: 'PUT', body: JSON.stringify({ display_currency: cOpt.dataset.cur }) }); renderAll(); if (state.view === 'projection') runProjection(); if (state.view === 'goals') runYieldSim(); return; }
     const pre = e.target.closest('[data-preset]');
@@ -617,7 +654,7 @@
     const delTx = e.target.closest('[data-del-tx]');
     if (delTx) { const r = await api(`/api/transactions/${delTx.dataset.delTx}`, { method: 'DELETE' }); state.data = r.dashboard; renderAll(); toast('Movimiento eliminado'); return; }
     const cg = e.target.closest('[data-contrib-goal]');
-    if (cg) { const g = state.data.goals.find(x => x.id === cg.dataset.contribGoal); if (g) { $('contrib-goal-id').value = g.id; $('contrib-title').textContent = `Págate Primero · ${g.name}`; $('modal-contrib').classList.add('open'); } return; }
+    if (cg) { const g = state.data.goals.find(x => x.id === cg.dataset.contribGoal); if (g) { $('contrib-goal-id').value = g.id; $('contrib-title').textContent = `Págate Primero · ${g.name}`; if ($('contrib-payer')) $('contrib-payer').value = state.data.config.mode === 'individual' ? activeProfile() : 'A'; $('modal-contrib').classList.add('open'); } return; }
     const dg = e.target.closest('[data-del-goal]');
     if (dg) { const r = await api(`/api/goals/${dg.dataset.delGoal}`, { method: 'DELETE' }); state.data = r.dashboard; renderAll(); toast('Meta eliminada'); return; }
     const eaBtn = e.target.closest('[data-ea-val]');
@@ -949,8 +986,8 @@
         currency: 'COP',
         category: $('rec-cat').value.trim() || 'Suscripciones',
         bucket: 'needs',
-        scope: state.data.config.mode === 'pareja' ? 'ours' : 'mine',
-        payer: 'A',
+        scope: state.data.config.mode === 'pareja' ? 'ours' : (activeProfile() === 'B' ? 'yours' : 'mine'),
+        payer: state.data.config.mode === 'individual' ? activeProfile() : 'A',
         tags: ['recurrente'],
         active: true,
       });
@@ -1001,7 +1038,7 @@
     if (!q) return;
     appendChatBubble('user', q);
     try {
-      const res = await api('/api/ai-insights', { method: 'POST', body: JSON.stringify({ question: q, mode: state.data.config.mode }) });
+      const res = await api('/api/ai-insights', { method: 'POST', body: JSON.stringify({ question: q, mode: state.data.config.mode, profile: activeProfile() }) });
       appendChatBubble('bot', res.answer, res.highlights || []);
     } catch (err) {
       appendChatBubble('bot', `Error consultando insights: ${err.message}`);

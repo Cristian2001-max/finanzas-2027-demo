@@ -87,6 +87,7 @@ class AiInsightIn(BaseModel):
     question: str
     month: str | None = None
     mode: str | None = None
+    profile: str | None = None
 
 
 class GoalIn(BaseModel):
@@ -121,17 +122,23 @@ class SettleIn(BaseModel):
     notes: str = "Conciliación mensual Money Date"
 
 
-def _build_dashboard(month: str | None = None, mode: str | None = None) -> dict[str, Any]:
+def _build_dashboard(
+    month: str | None = None,
+    mode: str | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
     config = storage.get_config()
     active_month = month or config.get("active_month", "2027-01")
     active_mode = mode or config.get("mode", "pareja")
+    raw_prof = str(profile or config.get("active_profile") or "A").upper()
+    active_profile = raw_prof if raw_prof in ("A", "B") else "A"
     txs = storage.list_transactions()
     goals = storage.list_goals()
     settlements = storage.list_settlements()
 
     couple = compute_couple_settlement(config, txs, settlements, active_month)
-    summary = compute_summary(config, txs, goals, active_month, mode_override=active_mode)
-    cat_budgets = compute_category_budgets(config, txs, active_month, mode_override=active_mode)
+    summary = compute_summary(config, txs, goals, active_month, mode_override=active_mode, profile_override=active_profile)
+    cat_budgets = compute_category_budgets(config, txs, active_month, mode_override=active_mode, profile_override=active_profile)
     eval_goals = evaluate_goals(goals, config, active_month)
     alerts = compute_alerts(config, summary, couple, eval_goals, category_budgets=cat_budgets)
     cashflow = compute_cashflow_projection(config, summary, goals)
@@ -187,8 +194,8 @@ def health() -> dict[str, Any]:
 
 
 @app.get("/api/dashboard")
-def get_dashboard(month: str | None = None, mode: str | None = None) -> dict[str, Any]:
-    return _build_dashboard(month=month, mode=mode)
+def get_dashboard(month: str | None = None, mode: str | None = None, profile: str | None = None) -> dict[str, Any]:
+    return _build_dashboard(month=month, mode=mode, profile=profile)
 
 
 @app.put("/api/config")
@@ -201,6 +208,11 @@ def update_config(payload: dict[str, Any]) -> dict[str, Any]:
             cfg.setdefault("rule_split", {}).update(val)
         elif key == "category_budgets_cop" and isinstance(val, dict):
             cfg.setdefault("category_budgets_cop", {}).update(val)
+        elif key == "active_profile":
+            prof = str(val or "").upper()
+            if prof not in ("A", "B"):
+                raise HTTPException(status_code=422, detail="Perfil inválido: usa 'A' (Cristian) o 'B' (Jenni)")
+            cfg["active_profile"] = prof
         else:
             cfg[key] = val
     if payload.get("rule_preset") in RULE_PRESETS:
@@ -369,11 +381,12 @@ def get_projection(
     income_delta_pct: float = Query(0.0, ge=-50.0, le=100.0),
     yield_ea: float = Query(9.75, ge=0.0, le=25.0),
     mode: str | None = None,
+    profile: str | None = None,
 ) -> dict[str, Any]:
     cfg = storage.get_config()
     txs = storage.list_transactions()
     goals = storage.list_goals()
-    summary = compute_summary(cfg, txs, goals, cfg.get("active_month", "2027-01"), mode_override=mode)
+    summary = compute_summary(cfg, txs, goals, cfg.get("active_month", "2027-01"), mode_override=mode, profile_override=profile)
     return compute_cashflow_projection(
         cfg, summary, goals,
         ant_reduction_pct=ant_reduction_pct,
@@ -444,6 +457,7 @@ def ai_insights(body: AiInsightIn) -> dict[str, Any]:
         storage.list_settlements(),
         active_month,
         mode_override=body.mode,
+        profile_override=body.profile,
     )
 
 

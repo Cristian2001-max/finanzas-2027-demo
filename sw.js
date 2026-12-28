@@ -1,16 +1,16 @@
 /* Service Worker PWA para Finanzas 2027 (rutas relativas compatibles con GitHub Pages y localhost) */
-const CACHE_NAME = 'finanzas-2027-v3';
+const CACHE_NAME = 'finanzas-2027-v4';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './static/icon.svg',
-  './static/styles.css?v=monai3',
-  './static/charts.js?v=monai3',
-  './static/app.js?v=monai3',
-  './js/seed-data.js?v=monai3',
-  './js/finance-engine.js?v=monai3',
-  './js/local-api.js?v=monai3',
+  './static/styles.css?v=monai4',
+  './static/charts.js?v=monai4',
+  './static/app.js?v=monai4',
+  './js/seed-data.js?v=monai4',
+  './js/finance-engine.js?v=monai4',
+  './js/local-api.js?v=monai4',
 ];
 
 self.addEventListener('install', (event) => {

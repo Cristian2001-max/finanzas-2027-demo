@@ -102,6 +102,13 @@ class FinanceStorage:
             for k, v in defaults.items():
                 if k not in loaded:
                     loaded[k] = v
+            if str(loaded.get("active_profile", "A")).upper() not in ("A", "B"):
+                loaded["active_profile"] = "A"
+            else:
+                loaded["active_profile"] = str(loaded.get("active_profile", "A")).upper()
+            for m in loaded.get("members", []):
+                if m.get("id") == "B" and str(m.get("name", "")).strip() == "Pareja":
+                    m["name"] = "Jenni"
             return loaded
 
     def save_config(self, config: dict[str, Any]) -> dict[str, Any]:

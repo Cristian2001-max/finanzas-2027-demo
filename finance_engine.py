@@ -253,7 +253,7 @@ def compute_couple_settlement(
     """Calcula reparto en pareja (Proporcional, 50/50, Personalizado), 3 cubetas y Money Date."""
     members = config.get("members", [])
     mem_a = next((m for m in members if m["id"] == "A"), {"id": "A", "name": "Cristian", "monthly_income": 5200000.0})
-    mem_b = next((m for m in members if m["id"] == "B"), {"id": "B", "name": "Pareja", "monthly_income": 3400000.0})
+    mem_b = next((m for m in members if m["id"] == "B"), {"id": "B", "name": "Jenni", "monthly_income": 3400000.0})
 
     inc_a = float(mem_a.get("monthly_income", 0.0))
     inc_b = float(mem_b.get("monthly_income", 0.0))
@@ -350,21 +350,29 @@ def compute_couple_settlement(
     }
 
 
+def _resolve_active_profile(config: dict[str, Any], profile_override: str | None = None) -> str:
+    """Resuelve el perfil activo ('A' Cristian o 'B' Jenni) con fallback seguro a 'A'."""
+    raw = str(profile_override or config.get("active_profile") or "A").upper()
+    return raw if raw in ("A", "B") else "A"
+
+
 def compute_summary(
     config: dict[str, Any],
     transactions: list[dict[str, Any]],
     goals: list[dict[str, Any]],
     month: str,
     mode_override: str | None = None,
+    profile_override: str | None = None,
 ) -> dict[str, Any]:
     """Calcula KPIs ejecutivos, 50/30/20, Págate Primero, Safe-to-Spend y Hormiga."""
     mode = mode_override or config.get("mode", "pareja")
+    active_profile = _resolve_active_profile(config, profile_override)
     fx = config.get("fx_rates", {"USD_COP": 3396.0, "BRL_COP": 596.5})
     rule = config.get("rule_split", {"needs": 50, "wants": 30, "savings": 20})
 
     month_txs = [t for t in transactions if str(t.get("date", "")).startswith(month)]
     if mode == "individual":
-        scoped_txs = [t for t in month_txs if t.get("payer") == "A"]
+        scoped_txs = [t for t in month_txs if t.get("payer") == active_profile]
     else:
         scoped_txs = month_txs
 
@@ -398,7 +406,7 @@ def compute_summary(
         prev_m = _previous_month(month)
         prev_txs = [t for t in transactions if str(t.get("date", "")).startswith(prev_m)]
         if mode == "individual":
-            prev_txs = [t for t in prev_txs if t.get("payer") == "A"]
+            prev_txs = [t for t in prev_txs if t.get("payer") == active_profile]
         if prev_txs:
             p_inc = sum(float(t["amount_cop"]) for t in prev_txs if t["type"] == "income")
             p_exp = sum(float(t["amount_cop"]) for t in prev_txs if t["type"] == "expense")
@@ -434,6 +442,7 @@ def compute_summary(
 
     return {
         "mode": mode,
+        "active_profile": active_profile,
         "month": month,
         "day_of_month": day_now,
         "days_in_month": days_in_month,
@@ -672,13 +681,15 @@ def compute_category_budgets(
     transactions: list[dict[str, Any]],
     month: str,
     mode_override: str | None = None,
+    profile_override: str | None = None,
 ) -> list[dict[str, Any]]:
     """Calcula avance de presupuesto por categoría con alertas preventivas 75%/90%/100%."""
     mode = mode_override or config.get("mode", "pareja")
+    active_profile = _resolve_active_profile(config, profile_override)
     budgets_cfg = config.get("category_budgets_cop") or {}
     month_txs = [t for t in transactions if str(t.get("date", "")).startswith(month) and t.get("type") == "expense"]
     if mode == "individual":
-        month_txs = [t for t in month_txs if t.get("payer") == "A"]
+        month_txs = [t for t in month_txs if t.get("payer") == active_profile]
 
     spent_map: dict[str, float] = {}
     for t in month_txs:
@@ -845,9 +856,18 @@ def parse_natural_transactions(
         elif global_scope:
             scope = global_scope
         else:
-            scope = "ours" if config.get("mode") == "pareja" else "mine"
+            active_prof = _resolve_active_profile(config)
+            scope = "ours" if config.get("mode") == "pareja" else ("yours" if active_prof == "B" else "mine")
 
-        payer = "B" if (scope == "yours" or re.search(r"\b(pago b|pago pareja|ella pago|el pago)\b", norm_seg)) else "A"
+        default_payer = _resolve_active_profile(config) if config.get("mode") == "individual" else "A"
+        if scope == "yours" or re.search(r"\b(pago b|pago pareja|pago jenni|jenni|ella pago|el pago)\b", norm_seg):
+            payer = "B"
+        elif scope == "mine" and re.search(r"\b(pago a|pago cristian|cristian)\b", norm_seg):
+            payer = "A"
+        elif re.search(r"\b(mio|mia|personal|propio)\b", norm_seg) and config.get("mode") == "pareja":
+            payer = "A"
+        else:
+            payer = default_payer
         tx_type, category, bucket = _infer_category_and_type(norm_seg + " " + " ".join(tags))
 
         title_clean = re.sub(
@@ -951,19 +971,21 @@ def answer_finance_question(
     settlements: list[dict[str, Any]],
     month: str,
     mode_override: str | None = None,
+    profile_override: str | None = None,
 ) -> dict[str, Any]:
     """Motor determinista Preguntale a tus Finanzas sobre datos reales del mes y metas."""
     q_raw = str(question or "").strip()
     q = _strip_accents(q_raw)
     mode = mode_override or config.get("mode", "pareja")
+    active_profile = _resolve_active_profile(config, profile_override)
     fx = config.get("fx_rates", {"USD_COP": 3396.0, "BRL_COP": 596.5})
-    summary = compute_summary(config, transactions, goals, month, mode_override=mode)
+    summary = compute_summary(config, transactions, goals, month, mode_override=mode, profile_override=active_profile)
     couple = compute_couple_settlement(config, transactions, settlements, month)
     eval_goals = evaluate_goals(goals, config, month)
-    cat_budgets = compute_category_budgets(config, transactions, month, mode_override=mode)
+    cat_budgets = compute_category_budgets(config, transactions, month, mode_override=mode, profile_override=active_profile)
     month_txs = [t for t in transactions if str(t.get("date", "")).startswith(month)]
     if mode == "individual":
-        month_txs = [t for t in month_txs if t.get("payer") == "A"]
+        month_txs = [t for t in month_txs if t.get("payer") == active_profile]
 
     suggested = [
         "¿Cuánto llevo en gastos hormiga?",
@@ -1061,8 +1083,10 @@ def answer_finance_question(
 
     top_cat = cat_budgets[0] if cat_budgets else None
     top_txt = f"Tu categoría más presionada es {top_cat['emoji']} {top_cat['category']} ({top_cat['pct']}%)." if top_cat else ""
+    profile_name = couple["members"].get(active_profile, {}).get("name", active_profile)
+    scope_label = f"{mode} · {profile_name}" if mode == "individual" else mode
     answer = (
-        f"Resumen {month} ({mode}): Ingresos ${summary['income_cop']:,.0f} COP, Gastos ${summary['total_expenses_cop']:,.0f} COP "
+        f"Resumen {month} ({scope_label}): Ingresos ${summary['income_cop']:,.0f} COP, Gastos ${summary['total_expenses_cop']:,.0f} COP "
         f"y Ahorro ${summary['savings_cop']:,.0f} COP ({summary['saving_rate_pct']}%). "
         f"Safe-to-Spend: ${summary['safe_to_spend_daily_cop']:,.0f} COP/día. {top_txt}"
     )

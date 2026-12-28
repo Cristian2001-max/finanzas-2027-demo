@@ -243,7 +243,7 @@
   function computeCoupleSettlement(config, transactions, settlements, month) {
     const members = (config && config.members) || [];
     const memA = members.find((m) => m.id === 'A') || { id: 'A', name: 'Cristian', monthly_income: 5200000.0 };
-    const memB = members.find((m) => m.id === 'B') || { id: 'B', name: 'Pareja', monthly_income: 3400000.0 };
+    const memB = members.find((m) => m.id === 'B') || { id: 'B', name: 'Jenni', monthly_income: 3400000.0 };
 
     const incA = Number(memA.monthly_income || 0.0);
     const incB = Number(memB.monthly_income || 0.0);
@@ -362,14 +362,20 @@
     }
   }
 
-  function computeSummary(config, transactions, goals, month, modeOverride = null) {
+  function resolveActiveProfile(config, profileOverride = null) {
+    const raw = String(profileOverride || (config && config.active_profile) || 'A').toUpperCase();
+    return (raw === 'A' || raw === 'B') ? raw : 'A';
+  }
+
+  function computeSummary(config, transactions, goals, month, modeOverride = null, profileOverride = null) {
     const mode = modeOverride || (config && config.mode) || 'pareja';
+    const activeProfile = resolveActiveProfile(config, profileOverride);
     const fx = (config && config.fx_rates) || { USD_COP: 3396.0, BRL_COP: 596.5 };
     const rule = (config && config.rule_split) || { needs: 50, wants: 30, savings: 20 };
 
     const monthTxs = (transactions || []).filter((t) => String(t.date || '').startsWith(month));
     const scopedTxs = mode === 'individual'
-      ? monthTxs.filter((t) => t.payer === 'A')
+      ? monthTxs.filter((t) => t.payer === activeProfile)
       : monthTxs;
 
     const sumBy = (pred) => roundTo(scopedTxs.filter(pred).reduce((a, t) => a + Number(t.amount_cop || 0), 0), 2);
@@ -396,7 +402,7 @@
     if (rolloverEnabled) {
       const prevM = previousMonth(month);
       let prevTxs = (transactions || []).filter((t) => String(t.date || '').startsWith(prevM));
-      if (mode === 'individual') prevTxs = prevTxs.filter((t) => t.payer === 'A');
+      if (mode === 'individual') prevTxs = prevTxs.filter((t) => t.payer === activeProfile);
       if (prevTxs.length > 0) {
         const pInc = prevTxs.filter((t) => t.type === 'income').reduce((a, t) => a + Number(t.amount_cop || 0), 0);
         const pExp = prevTxs.filter((t) => t.type === 'expense').reduce((a, t) => a + Number(t.amount_cop || 0), 0);
@@ -432,6 +438,7 @@
 
     return {
       mode,
+      active_profile: activeProfile,
       month,
       day_of_month: dayNow,
       days_in_month: daysInMonth,
@@ -659,11 +666,12 @@
     }
   }
 
-  function computeCategoryBudgets(config, transactions, month, modeOverride = null) {
+  function computeCategoryBudgets(config, transactions, month, modeOverride = null, profileOverride = null) {
     const mode = modeOverride || (config && config.mode) || 'pareja';
+    const activeProfile = resolveActiveProfile(config, profileOverride);
     const budgetsCfg = (config && config.category_budgets_cop) || {};
     let monthTxs = (transactions || []).filter((t) => String(t.date || '').startsWith(month) && t.type === 'expense');
-    if (mode === 'individual') monthTxs = monthTxs.filter((t) => t.payer === 'A');
+    if (mode === 'individual') monthTxs = monthTxs.filter((t) => t.payer === activeProfile);
 
     const spentMap = {};
     for (const t of monthTxs) {
@@ -787,13 +795,18 @@
       if (!amount || amount <= 0) return;
 
       const normSeg = stripAccents(withoutNum);
-      let scope = (config && config.mode) === 'pareja' ? 'ours' : 'mine';
+      const activeProf = resolveActiveProfile(config);
+      let scope = (config && config.mode) === 'pareja' ? 'ours' : (activeProf === 'B' ? 'yours' : 'mine');
       if (/\b(nuestro|nuestra|comun|compartido|compartida|pareja|ambos|juntos)\b/.test(normSeg)) scope = 'ours';
       else if (/\b(tuyo|tuya)\b/.test(normSeg)) scope = 'yours';
       else if (/\b(mio|mia|personal|propio)\b/.test(normSeg)) scope = 'mine';
       else if (globalScope) scope = globalScope;
 
-      const payer = (scope === 'yours' || /\b(pago b|pago pareja|ella pago|el pago)\b/.test(normSeg)) ? 'B' : 'A';
+      const defaultPayer = (config && config.mode) === 'individual' ? activeProf : 'A';
+      let payer = defaultPayer;
+      if (scope === 'yours' || /\b(pago b|pago pareja|pago jenni|jenni|ella pago|el pago)\b/.test(normSeg)) payer = 'B';
+      else if (scope === 'mine' && /\b(pago a|pago cristian|cristian)\b/.test(normSeg)) payer = 'A';
+      else if (/\b(mio|mia|personal|propio)\b/.test(normSeg) && (config && config.mode) === 'pareja') payer = 'A';
       const { type: txType, category, bucket } = inferCategoryAndType(`${normSeg} ${tags.join(' ')}`);
 
       let titleClean = withoutNum.replace(/\b(usd|brl|cop|pesos|peso|dolares|dólares|dolar|dólar|reales|real|nuestro|nuestra|comun|común|compartido|compartida|pareja|ambos|juntos|mio|mío|mia|mía|personal|propio|tuyo|tuya|gaste|gasté|pague|pagué|compre|compré|fui al|fui a|me costo|me costó|costo|costó|por|de|en)\b/gi, ' ');
@@ -852,17 +865,18 @@
     return created;
   }
 
-  function answerFinanceQuestion(question, config, transactions, goals, settlements, month, modeOverride = null) {
+  function answerFinanceQuestion(question, config, transactions, goals, settlements, month, modeOverride = null, profileOverride = null) {
     const qRaw = String(question || '').trim();
     const q = stripAccents(qRaw);
     const mode = modeOverride || (config && config.mode) || 'pareja';
+    const activeProfile = resolveActiveProfile(config, profileOverride);
     const fx = (config && config.fx_rates) || { USD_COP: 3396.0, BRL_COP: 596.5 };
-    const summary = computeSummary(config, transactions, goals, month, mode);
+    const summary = computeSummary(config, transactions, goals, month, mode, activeProfile);
     const couple = computeCoupleSettlement(config, transactions, settlements, month);
     const evalGoals = evaluateGoals(goals, config, month);
-    const catBudgets = computeCategoryBudgets(config, transactions, month, mode);
+    const catBudgets = computeCategoryBudgets(config, transactions, month, mode, activeProfile);
     let monthTxs = (transactions || []).filter((t) => String(t.date || '').startsWith(month));
-    if (mode === 'individual') monthTxs = monthTxs.filter((t) => t.payer === 'A');
+    if (mode === 'individual') monthTxs = monthTxs.filter((t) => t.payer === activeProfile);
 
     const suggested = [
       '¿Cuánto llevo en gastos hormiga?',
@@ -932,7 +946,9 @@
 
     const topCat = catBudgets[0];
     const topTxt = topCat ? `Tu categoría más presionada es ${topCat.emoji} ${topCat.category} (${topCat.pct}%).` : '';
-    const answer = `Resumen ${month} (${mode}): Ingresos $${fmtIntComma(summary.income_cop)} COP, Gastos $${fmtIntComma(summary.total_expenses_cop)} COP y Ahorro $${fmtIntComma(summary.savings_cop)} COP (${summary.saving_rate_pct}%). Safe-to-Spend: $${fmtIntComma(summary.safe_to_spend_daily_cop)} COP/día. ${topTxt}`;
+    const profileName = (couple.members[activeProfile] && couple.members[activeProfile].name) || activeProfile;
+    const scopeLabel = mode === 'individual' ? `${mode} · ${profileName}` : mode;
+    const answer = `Resumen ${month} (${scopeLabel}): Ingresos $${fmtIntComma(summary.income_cop)} COP, Gastos $${fmtIntComma(summary.total_expenses_cop)} COP y Ahorro $${fmtIntComma(summary.savings_cop)} COP (${summary.saving_rate_pct}%). Safe-to-Spend: $${fmtIntComma(summary.safe_to_spend_daily_cop)} COP/día. ${topTxt}`;
     return { question: qRaw, answer, highlights: [`Ahorro: ${summary.saving_rate_pct}%`, `Safe/día: $${fmtIntComma(summary.safe_to_spend_daily_cop)} COP`, `Hormiga: $${fmtIntComma(summary.ant_expenses.month_cop)} COP`], suggested_questions: suggested, engine: 'local-deterministic' };
   }
 
