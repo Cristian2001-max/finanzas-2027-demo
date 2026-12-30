@@ -406,27 +406,32 @@
   }
 
   async function requestSpaceSwitch(newMode, newProfile) {
-    const targetProfile = newProfile || activeProfile();
-    const pin = state.dash?.config?.privacy_pins?.[targetProfile] || '';
-    if (newMode === 'individual' && pin && !state.unlockedPins[targetProfile]) {
-      const { byId } = getMembers();
-      state.pendingPinAction = { newMode, targetProfile, pin };
-      $('pin-title').textContent = `Desbloquear espacio de ${byId[targetProfile]?.name || targetProfile}`;
-      $('pin-input').value = '';
-      $('pin-error').style.display = 'none';
-      openModal('modal-pin');
-      return;
+    try {
+      const targetProfile = newProfile || activeProfile();
+      const pin = state.dash?.config?.privacy_pins?.[targetProfile] || '';
+      if (newMode === 'individual' && pin && !state.unlockedPins[targetProfile]) {
+        const { byId } = getMembers();
+        state.pendingPinAction = { newMode, targetProfile, pin };
+        $('pin-title').textContent = `Desbloquear espacio de ${byId[targetProfile]?.name || targetProfile}`;
+        $('pin-input').value = '';
+        $('pin-error').style.display = 'none';
+        openModal('modal-pin');
+        return;
+      }
+      const res = await api('/api/config', { method: 'PUT', body: { mode: newMode, active_profile: targetProfile } });
+      state.dash = res.dashboard || res;
+      state.reportScope = newMode === 'individual' ? 'individual' : 'pareja';
+      renderAll();
+    } catch (err) {
+      toast(err.message || 'No se pudo cambiar de espacio');
     }
-    const res = await api('/api/config', { method: 'PUT', body: { mode: newMode, active_profile: targetProfile } });
-    state.dash = res.dashboard;
-    renderAll();
   }
 
   function renderAll() {
     updateHeaderAndSwitches();
     if (state.view === 'home') renderHome();
-    if (state.view === 'reports') loadReports();
-    if (state.view === 'calendar') loadCalendar();
+    if (state.view === 'reports') loadReports().catch((err) => toast(err.message));
+    if (state.view === 'calendar') loadCalendar().catch((err) => toast(err.message));
     if (state.view === 'settings') renderSettings();
   }
 
@@ -589,12 +594,12 @@
           ],
         },
       });
-      state.dash = res.dashboard; state.calMonth = state.dash.config.active_month; renderAll(); toast('Configuración guardada');
+      state.dash = res.dashboard || res; state.calMonth = state.dash.config.active_month; renderAll(); toast('Configuración guardada');
     });
     $('form-cfg-pins').addEventListener('submit', async (e) => {
       e.preventDefault();
       const res = await api('/api/config', { method: 'PUT', body: { privacy_pins: { A: $('cfg-pin-a').value.trim(), B: $('cfg-pin-b').value.trim() } } });
-      state.dash = res.dashboard; state.unlockedPins = { A: false, B: false }; toast('PINs de privacidad actualizados');
+      state.dash = res.dashboard || res; state.unlockedPins = { A: false, B: false }; toast('PINs de privacidad actualizados');
     });
     $('form-pin').addEventListener('submit', async (e) => {
       e.preventDefault();

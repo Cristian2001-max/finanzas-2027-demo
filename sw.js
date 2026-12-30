@@ -1,16 +1,16 @@
 /* Service Worker PWA para Nuestra Cuenta */
-const CACHE_NAME = 'nuestra-cuenta-v1';
+const CACHE_NAME = 'nuestra-cuenta-v2';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './static/icon.svg',
-  './static/styles.css?v=nc1',
-  './static/charts.js?v=nc1',
-  './static/app.js?v=nc1',
-  './js/seed-data.js?v=nc1',
-  './js/finance-engine.js?v=nc1',
-  './js/local-api.js?v=nc1',
+  './static/styles.css?v=nc2',
+  './static/charts.js?v=nc2',
+  './static/app.js?v=nc2',
+  './js/seed-data.js?v=nc2',
+  './js/finance-engine.js?v=nc2',
+  './js/local-api.js?v=nc2',
 ];
 
 self.addEventListener('install', (event) => {
