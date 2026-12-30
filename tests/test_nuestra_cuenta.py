@@ -76,5 +76,6 @@ def test_frontend_files_synced_and_valid():
     for html in (static_html, root_html):
         assert "Nuestra Cuenta" in html
         assert "view-home" in html and "view-reports" in html and "view-calendar" in html and "view-settings" in html
+        assert "tabbar" in html and "btn-toggle-privacy" in html and "private-subtabs" in html and "report-tip-card" in html
         assert "</html>" in html
-    assert "./js/local-api.js?v=nc1" in root_html
+    assert "./js/local-api.js?v=nc3" in root_html

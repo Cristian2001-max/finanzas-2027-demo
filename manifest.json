@@ -1,31 +1,18 @@
 {
-  "name": "Nuestra Cuenta — Finanzas en Pareja e Individuales",
+  "name": "Nuestra Cuenta — Finanzas en Pareja",
   "short_name": "Nuestra Cuenta",
-  "description": "Administra tus finanzas en pareja e individuales: ingresos, gastos, metas de ahorro, reportes, calendario y deudas entre ambos.",
+  "description": "Finanzas compartidas e individuales con estilo pastel minimalista iOS en COP",
   "start_url": "./index.html",
-  "scope": "./",
   "display": "standalone",
-  "background_color": "#FDFBF7",
-  "theme_color": "#FDFBF7",
+  "background_color": "#F8F9FB",
+  "theme_color": "#F8F9FB",
   "lang": "es-CO",
   "icons": [
     {
       "src": "./static/icon.svg",
-      "sizes": "192x192 512x512 any",
+      "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
-    }
-  ],
-  "shortcuts": [
-    {
-      "name": "Captura rápida de café",
-      "short_name": "+ Café",
-      "url": "./index.html?quick=Cafe+9000+%23efectivo"
-    },
-    {
-      "name": "Captura rápida de almuerzo",
-      "short_name": "+ Almuerzo",
-      "url": "./index.html?quick=Almuerzo+28000+%23efectivo"
     }
   ]
 }

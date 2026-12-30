@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#FDFBF7" />
+  <meta name="theme-color" content="#F8F9FB" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Nuestra Cuenta" />
@@ -13,318 +13,434 @@
   <link rel="apple-touch-icon" href="/static/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=nc2" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Nunito:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=nc3" />
 </head>
 <body>
-  <div class="layout">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-logo">NC</div>
-        <div>
-          <div class="brand-title">Nuestra Cuenta</div>
-          <div class="brand-sub">Pareja &amp; Mi espacio · COP</div>
+  <div class="app-shell">
+    <!-- HEADER ESTILO iOS -->
+    <header class="ios-header">
+      <div class="ios-header-inner">
+        <div class="brand" id="brand-home-trigger" title="Ir a Inicio">
+          <svg class="brand-logo-svg" viewBox="0 0 128 128" aria-hidden="true">
+            <defs>
+              <linearGradient id="hdrLogoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#4ECDC4"/>
+                <stop offset="55%" stop-color="#7CDFD8"/>
+                <stop offset="100%" stop-color="#F5A3B7"/>
+              </linearGradient>
+            </defs>
+            <rect width="128" height="128" rx="34" fill="url(#hdrLogoGrad)"/>
+            <circle cx="50" cy="64" r="24" fill="#FFFFFF" fill-opacity="0.94"/>
+            <circle cx="78" cy="64" r="24" fill="#FFF8FA" fill-opacity="0.82"/>
+            <text x="64" y="71" text-anchor="middle" font-family="Nunito, Plus Jakarta Sans, sans-serif" font-size="22" font-weight="900" fill="#1F323A">NC</text>
+          </svg>
+          <div style="min-width:0">
+            <div class="brand-title">Nuestra Cuenta</div>
+            <div class="brand-sub" id="header-subtitle">Finanzas claras juntos y a tu ritmo</div>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button class="circle-btn" id="btn-toggle-privacy" type="button" title="Ocultar o mostrar montos" aria-label="Ocultar o mostrar montos">
+            <svg id="ico-eye" viewBox="0 0 24 24"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+          <button class="circle-btn" id="btn-toggle-notif" type="button" title="Notificaciones" aria-label="Notificaciones">
+            <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="notif-dot" id="notif-dot"></span>
+          </button>
+          <button class="avatar-btn avatar-a" id="btn-header-avatar" type="button" title="Cambiar a Mi espacio o perfil">C</button>
         </div>
       </div>
-      <nav class="nav" id="main-nav" aria-label="Navegación principal">
-        <button class="nav-btn active" data-view="home"><span class="nav-ico">🏠</span><span class="nav-txt">Inicio</span><span class="nav-short">Inicio</span></button>
-        <button class="nav-btn" data-view="reports"><span class="nav-ico">📊</span><span class="nav-txt">Reportes</span><span class="nav-short">Reportes</span></button>
-        <button class="nav-btn" data-view="calendar"><span class="nav-ico">📅</span><span class="nav-txt">Calendario</span><span class="nav-short">Calendario</span></button>
-        <button class="nav-btn" data-view="settings"><span class="nav-ico">⚙️</span><span class="nav-txt">Configuración</span><span class="nav-short">Ajustes</span></button>
-      </nav>
-      <div class="sidebar-foot">
-        <strong>Nuestra Cuenta</strong><br />
-        Moneda base: <span class="mono">COP</span><br />
-        <span id="sb-space-note">Espacio compartido visible para ambos</span>
-      </div>
-    </aside>
+    </header>
 
-    <div class="main">
-      <header class="topbar">
-        <div class="topbar-left">
-          <h1 id="view-heading">Inicio</h1>
-          <p id="view-subheading">Finanzas compartidas e individuales de forma sencilla</p>
-        </div>
-        <div class="topbar-actions">
-          <div class="segmented" id="mode-switch" aria-label="Espacio activo">
-            <button class="seg-opt active" data-mode="pareja">💑 En pareja</button>
-            <button class="seg-opt" data-mode="individual">🔒 Mi espacio</button>
+    <!-- POPOVER NOTIFICACIONES -->
+    <div class="notif-popover" id="notif-popover" aria-label="Avisos de Nuestra Cuenta">
+      <div class="card-head" style="margin-bottom:4px">
+        <h3 class="card-title" style="font-size:15px">Notificaciones</h3>
+        <button class="icon-btn" id="btn-close-notif" type="button">✕</button>
+      </div>
+      <div id="notif-list"></div>
+    </div>
+
+    <main class="content">
+      <!-- 1. INICIO (EN PAREJA / MI ESPACIO) -->
+      <section class="view active" id="view-home">
+        <div class="space-bar">
+          <div class="segmented full-width" id="mode-switch" aria-label="Espacio activo">
+            <button class="seg-opt active" data-mode="pareja" type="button">En pareja</button>
+            <button class="seg-opt" data-mode="individual" type="button">Mi espacio</button>
           </div>
           <div class="segmented profile-switch" id="profile-switch" style="display:none" aria-label="Integrante">
-            <button class="seg-opt active" data-profile="A" id="profile-opt-a">Cristian</button>
-            <button class="seg-opt" data-profile="B" id="profile-opt-b">Jenni</button>
+            <button class="seg-opt active" data-profile="A" id="profile-opt-a" type="button">Cristian</button>
+            <button class="seg-opt" data-profile="B" id="profile-opt-b" type="button">Jenni</button>
           </div>
-          <button class="btn btn-primary" id="btn-open-tx" type="button">+ Movimiento</button>
         </div>
-      </header>
 
-      <main class="content">
-        <!-- 1. INICIO -->
-        <section class="view active" id="view-home">
-          <div class="privacy-banner" id="privacy-banner" style="display:none">
-            <span>🔒 Estás en tu espacio privado. Solo tú ves estos movimientos y metas personales.</span>
-          </div>
-
-          <!-- Resumen del dinero disponible + Ingresos / Gastos / Ahorros -->
-          <div class="grid-kpi" id="home-kpi-grid"></div>
-
-          <!-- Gráfico gastos por categorías + Resumen por integrante / Privado -->
-          <div class="grid-2">
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title">Gastos por categorías</h3>
-                  <div class="card-sub" id="home-cat-sub">Distribución del mes actual</div>
-                </div>
-              </div>
-              <div id="home-cat-chart"></div>
-            </div>
-            <div class="card" id="home-members-card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title" id="home-right-title">Resumen de cada integrante</h3>
-                  <div class="card-sub" id="home-right-sub">Aportes compartidos y participación</div>
-                </div>
-                <button class="btn btn-soft btn-sm" id="btn-quick-settle" type="button">Saldar mes</button>
-              </div>
-              <div id="home-members-body"></div>
+        <!-- Header de perfil privado (solo en Mi espacio) -->
+        <div class="profile-hero" id="private-profile-hero" style="display:none">
+          <div class="profile-hero-left">
+            <div class="profile-avatar-lg avatar-a" id="private-avatar">C</div>
+            <div>
+              <h2 class="profile-name" id="private-name">Cristian</h2>
+              <div class="profile-sub" id="private-sub">Tu espacio financiero privado</div>
             </div>
           </div>
+          <span class="badge badge-pink">🔒 Solo visible para ti</span>
+        </div>
 
-          <!-- Deudas entre ambos + Metas de ahorro -->
-          <div class="grid-2" id="home-debts-goals-row">
-            <div class="card" id="home-debts-card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title">Deudas entre integrantes</h3>
-                  <div class="card-sub" id="home-debts-sub">Pendientes, abonos y estado</div>
-                </div>
-                <button class="btn btn-pink btn-sm" id="btn-open-debt" type="button">+ Deuda</button>
-              </div>
-              <div id="home-debts-list"></div>
-            </div>
-            <div class="card" id="home-goals-card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title" id="home-goals-title">Metas de ahorro compartidas</h3>
-                  <div class="card-sub" id="home-goals-sub">Objetivo, ahorrado, pendiente y avance</div>
-                </div>
-                <button class="btn btn-soft btn-sm" id="btn-open-goal" type="button">+ Meta</button>
-              </div>
-              <div id="home-goals-list"></div>
+        <!-- Mini-tabs iOS de Mi espacio (Resumen, Gastos, Ingresos, Metas) -->
+        <div class="sub-tabs" id="private-subtabs" style="display:none" role="tablist">
+          <button class="sub-tab active" data-ptab="resumen" type="button">Resumen</button>
+          <button class="sub-tab" data-ptab="gastos" type="button">Gastos</button>
+          <button class="sub-tab" data-ptab="ingresos" type="button">Ingresos</button>
+          <button class="sub-tab" data-ptab="metas" type="button">Metas</button>
+        </div>
+
+        <!-- Tarjeta Hero de Saldo Disponible -->
+        <div id="home-hero-balance"></div>
+
+        <!-- Botón destacado píldora para registrar gasto -->
+        <button class="btn btn-primary btn-cta-wide" id="btn-open-tx" type="button">+ Registrar gasto o movimiento</button>
+
+        <!-- Gráfico de dona: En qué gastamos -->
+        <div class="card" id="home-cat-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title" id="home-cat-title">En qué gastamos</h3>
+              <div class="card-sub" id="home-cat-sub">Distribución por categorías del mes</div>
             </div>
           </div>
+          <div id="home-cat-chart"></div>
+        </div>
 
-          <!-- Historial de movimientos del espacio activo -->
+        <!-- Tarjetas de finanzas de cada integrante (o Resumen privado) -->
+        <div class="card" id="home-members-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title" id="home-right-title">Finanzas de cada integrante</h3>
+              <div class="card-sub" id="home-right-sub">Aportes compartidos y participación</div>
+            </div>
+            <button class="btn btn-soft btn-sm" id="btn-quick-settle" type="button">Saldar mes</button>
+          </div>
+          <div id="home-members-body"></div>
+        </div>
+
+        <!-- Tarjeta de Deudas pendientes con balanza y Ver detalle (solo En pareja) -->
+        <div class="card debt-hero-card" id="home-debts-card">
+          <div class="debt-summary-bar">
+            <div class="debt-summary-left">
+              <div class="scale-icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-3 7h6l-3-7z"/><path d="M19 7l-3 7h6l-3-7z"/><path d="M8 21h8"/></svg>
+              </div>
+              <div style="min-width:0">
+                <div class="card-sub">Deudas pendientes entre ambos</div>
+                <div class="debt-total-amount num" id="home-debts-total">$0</div>
+                <div class="card-sub" id="home-debts-sub">Sin deudas pendientes</div>
+              </div>
+            </div>
+            <div class="inline-filters">
+              <button class="btn btn-lavender btn-sm" id="btn-toggle-debts-detail" type="button">Ver detalle</button>
+              <button class="btn btn-pink btn-sm" id="btn-open-debt" type="button">+ Deuda</button>
+            </div>
+          </div>
+          <div class="debt-detail-wrap" id="home-debts-detail" style="display:none">
+            <div id="home-debts-list"></div>
+          </div>
+        </div>
+
+        <!-- Metas de ahorro -->
+        <div class="card" id="home-goals-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title" id="home-goals-title">Metas de ahorro compartidas</h3>
+              <div class="card-sub" id="home-goals-sub">Objetivo, ahorrado y progreso</div>
+            </div>
+            <button class="btn btn-soft btn-sm" id="btn-open-goal" type="button">+ Meta</button>
+          </div>
+          <div id="home-goals-list"></div>
+        </div>
+
+        <!-- Movimientos del espacio activo (quién pagó cada gasto) -->
+        <div class="card" id="home-tx-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title" id="home-tx-title">Movimientos compartidos</h3>
+              <div class="card-sub" id="home-tx-sub">Quién realizó cada pago y detalle del mes</div>
+            </div>
+            <div class="inline-filters">
+              <input type="search" id="tx-search" class="input-sm" placeholder="Buscar..." />
+              <select id="tx-filter-type" class="input-sm">
+                <option value="all">Todos</option>
+                <option value="income">Ingresos</option>
+                <option value="expense">Gastos</option>
+                <option value="saving">Ahorros</option>
+              </select>
+            </div>
+          </div>
+          <div class="tx-list" id="home-tx-list"></div>
+        </div>
+      </section>
+
+      <!-- 2. REPORTES -->
+      <section class="view" id="view-reports">
+        <div class="reports-toolbar">
+          <div class="segmented" id="report-scope-switch">
+            <button class="seg-opt active" data-rscope="pareja" type="button">En pareja</button>
+            <button class="seg-opt" data-rscope="individual" type="button">Individual</button>
+          </div>
+          <div class="segmented" id="report-period-switch">
+            <button class="seg-opt active" data-rperiod="1m" type="button">Este mes</button>
+            <button class="seg-opt" data-rperiod="3m" type="button">3 meses</button>
+            <button class="seg-opt" data-rperiod="12m" type="button">Año</button>
+          </div>
+        </div>
+
+        <!-- 3 KPIs superiores con flechas de tendencia -->
+        <div class="kpi-3" id="report-kpi-grid"></div>
+
+        <!-- Evolución mensual (Líneas con puntos / Barras) -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title" id="report-bar-title">Evolución mensual</h3>
+              <div class="card-sub">Ingresos vs. gastos del periodo</div>
+            </div>
+            <div class="segmented" id="report-chart-mode">
+              <button class="seg-opt active" data-cmode="line" type="button" style="padding:5px 11px;font-size:12px">Líneas</button>
+              <button class="seg-opt" data-cmode="bar" type="button" style="padding:5px 11px;font-size:12px">Barras</button>
+            </div>
+          </div>
+          <div id="report-bar-chart"></div>
+        </div>
+
+        <!-- Distribución por categorías -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Distribución por categorías</h3>
+              <div class="card-sub" id="report-cat-sub">Periodo seleccionado</div>
+            </div>
+          </div>
+          <div id="report-cat-chart"></div>
+        </div>
+
+        <div class="grid-2 section-gap">
+          <!-- Aportes de pareja o Capacidad de ahorro individual -->
+          <div class="card" id="report-contrib-card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title" id="report-contrib-title">Comparación de aportes</h3>
+                <div class="card-sub" id="report-contrib-sub">Participación de cada integrante</div>
+              </div>
+            </div>
+            <div id="report-contrib-body"></div>
+          </div>
+          <div class="card" id="report-goals-card">
+            <div class="card-head">
+              <div>
+                <h3 class="card-title" id="report-goals-title">Avance de metas</h3>
+                <div class="card-sub">Progreso acumulado</div>
+              </div>
+            </div>
+            <div id="report-goals-body"></div>
+          </div>
+        </div>
+
+        <!-- Gamificación: Sabías que... -->
+        <div class="tip-card" id="report-tip-card">
+          <div class="tip-ico">💡</div>
+          <div>
+            <div class="tip-title">Sabías que...</div>
+            <div class="tip-text" id="report-tip-text">Cargando análisis financiero amigable...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. CALENDARIO -->
+      <section class="view" id="view-calendar">
+        <div class="cal-toolbar">
+          <div class="cal-nav">
+            <button class="circle-btn" id="btn-cal-prev" type="button" aria-label="Mes anterior">
+              <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <div class="cal-month-title" id="cal-month-label">Enero 2027</div>
+            <button class="circle-btn" id="btn-cal-next" type="button" aria-label="Mes siguiente">
+              <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+          </div>
+          <div class="inline-filters">
+            <span class="badge badge-aqua">● Ingreso</span>
+            <span class="badge badge-pink">● Gasto</span>
+            <span class="badge badge-lavender">● Ahorro</span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="cal-weekdays">
+            <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
+          </div>
+          <div class="cal-grid" id="cal-grid"></div>
+        </div>
+        <div class="card" id="cal-day-card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title" id="cal-day-title">Movimientos del día</h3>
+              <div class="card-sub" id="cal-day-sub">Toca un día del calendario para ver o registrar</div>
+            </div>
+            <button class="btn btn-primary btn-sm" id="btn-cal-add-tx" type="button">+ Registrar ese día</button>
+          </div>
+          <div class="tx-list" id="cal-day-list"></div>
+        </div>
+      </section>
+
+      <!-- 4. CONFIGURACIÓN -->
+      <section class="view" id="view-settings">
+        <div class="grid-2 section-gap">
           <div class="card">
             <div class="card-head">
               <div>
-                <h3 class="card-title" id="home-tx-title">Movimientos compartidos</h3>
-                <div class="card-sub" id="home-tx-sub">Consulta o edita tus registros cuando quieras</div>
+                <h3 class="card-title">Integrantes y reparto</h3>
+                <div class="card-sub">Nombres, ingresos base, mes activo y tema</div>
               </div>
-              <div class="inline-filters">
-                <input type="search" id="tx-search" class="input-sm" placeholder="Buscar..." />
-                <select id="tx-filter-type" class="input-sm">
-                  <option value="all">Todos</option>
-                  <option value="income">Ingresos</option>
-                  <option value="expense">Gastos</option>
-                  <option value="saving">Ahorros</option>
+            </div>
+            <form id="form-cfg-main" class="form-grid">
+              <div class="field"><label for="cfg-name-a">Integrante 1</label><input id="cfg-name-a" type="text" required /></div>
+              <div class="field"><label for="cfg-inc-a">Ingreso mensual 1 (COP)</label><input id="cfg-inc-a" type="number" min="0" step="10000" required /></div>
+              <div class="field"><label for="cfg-name-b">Integrante 2</label><input id="cfg-name-b" type="text" required /></div>
+              <div class="field"><label for="cfg-inc-b">Ingreso mensual 2 (COP)</label><input id="cfg-inc-b" type="number" min="0" step="10000" required /></div>
+              <div class="field">
+                <label for="cfg-split-mode">Reparto compartido</label>
+                <select id="cfg-split-mode">
+                  <option value="proportional">Proporcional al ingreso</option>
+                  <option value="50_50">50 / 50</option>
+                  <option value="custom">Personalizado</option>
                 </select>
               </div>
-            </div>
-            <div class="tx-list" id="home-tx-list"></div>
-          </div>
-        </section>
-
-        <!-- 2. REPORTES -->
-        <section class="view" id="view-reports">
-          <div class="reports-toolbar">
-            <div class="segmented" id="report-scope-switch">
-              <button class="seg-opt active" data-rscope="pareja">💑 Reporte Pareja</button>
-              <button class="seg-opt" data-rscope="individual">👤 Reporte Individual</button>
-            </div>
-            <div class="segmented" id="report-period-switch">
-              <button class="seg-opt active" data-rperiod="1m">Este mes</button>
-              <button class="seg-opt" data-rperiod="3m">Últimos 3 meses</button>
-              <button class="seg-opt" data-rperiod="12m">Año completo</button>
-            </div>
-          </div>
-          <div class="grid-kpi" id="report-kpi-grid"></div>
-          <div class="grid-2">
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title">Distribución de gastos por categorías</h3>
-                  <div class="card-sub" id="report-cat-sub">Periodo seleccionado</div>
-                </div>
+              <div class="field"><label for="cfg-custom-ratio">% Integrante 1 (si personalizado)</label><input id="cfg-custom-ratio" type="number" min="10" max="90" step="1" /></div>
+              <div class="field"><label for="cfg-active-month">Mes activo</label><input id="cfg-active-month" type="month" required /></div>
+              <div class="field">
+                <label for="cfg-theme">Apariencia</label>
+                <select id="cfg-theme">
+                  <option value="nuestra-cuenta">Pastel iOS (Claro)</option>
+                  <option value="dark">Modo oscuro suave</option>
+                </select>
               </div>
-              <div id="report-cat-chart"></div>
-            </div>
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title" id="report-bar-title">Comparación mensual de ingresos y gastos</h3>
-                  <div class="card-sub">Evolución del periodo</div>
-                </div>
+              <div class="field full" style="flex-direction:row;justify-content:flex-end">
+                <button class="btn btn-primary" type="submit">Guardar cambios</button>
               </div>
-              <div id="report-bar-chart"></div>
-            </div>
-          </div>
-          <div class="grid-2">
-            <div class="card" id="report-contrib-card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title">Aportes de cada integrante</h3>
-                  <div class="card-sub">Participación en gastos y ahorros compartidos</div>
-                </div>
-              </div>
-              <div id="report-contrib-body"></div>
-            </div>
-            <div class="card" id="report-goals-card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title" id="report-goals-title">Progreso de metas</h3>
-                  <div class="card-sub">Avance acumulado</div>
-                </div>
-              </div>
-              <div id="report-goals-body"></div>
-            </div>
-          </div>
-        </section>
-
-
-        <!-- 3. CALENDARIO -->
-        <section class="view" id="view-calendar">
-          <div class="cal-toolbar">
-            <div class="cal-nav">
-              <button class="btn btn-sm" id="btn-cal-prev" type="button">◀</button>
-              <div class="cal-month-title" id="cal-month-label">Enero 2027</div>
-              <button class="btn btn-sm" id="btn-cal-next" type="button">▶</button>
-            </div>
-            <div class="inline-filters">
-              <span class="badge badge-aqua">● Ingreso</span>
-              <span class="badge badge-pink">● Gasto</span>
-              <span class="badge badge-warm">● Ahorro</span>
-            </div>
-          </div>
-          <div class="card" style="margin-bottom:16px">
-            <div class="cal-weekdays">
-              <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
-            </div>
-            <div class="cal-grid" id="cal-grid"></div>
-          </div>
-          <div class="card" id="cal-day-card">
-            <div class="card-head">
-              <div>
-                <h3 class="card-title" id="cal-day-title">Movimientos del día</h3>
-                <div class="card-sub" id="cal-day-sub">Selecciona un día del calendario para consultar o registrar movimientos</div>
-              </div>
-              <button class="btn btn-primary btn-sm" id="btn-cal-add-tx" type="button">+ Registrar ese día</button>
-            </div>
-            <div class="tx-list" id="cal-day-list"></div>
-          </div>
-        </section>
-
-        <!-- 4. CONFIGURACIÓN -->
-        <section class="view" id="view-settings">
-          <div class="grid-2">
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title">Integrantes y reparto</h3>
-                  <div class="card-sub">Nombres, ingresos base, mes activo y tema visual</div>
-                </div>
-              </div>
-              <form id="form-cfg-main" class="form-grid">
-                <div class="field"><label for="cfg-name-a">Integrante 1</label><input id="cfg-name-a" type="text" required /></div>
-                <div class="field"><label for="cfg-inc-a">Ingreso mensual 1 (COP)</label><input id="cfg-inc-a" type="number" min="0" step="10000" required /></div>
-                <div class="field"><label for="cfg-name-b">Integrante 2</label><input id="cfg-name-b" type="text" required /></div>
-                <div class="field"><label for="cfg-inc-b">Ingreso mensual 2 (COP)</label><input id="cfg-inc-b" type="number" min="0" step="10000" required /></div>
-                <div class="field">
-                  <label for="cfg-split-mode">Reparto compartido</label>
-                  <select id="cfg-split-mode">
-                    <option value="proportional">Proporcional al ingreso</option>
-                    <option value="50_50">50 / 50</option>
-                    <option value="custom">Personalizado</option>
-                  </select>
-                </div>
-                <div class="field"><label for="cfg-custom-ratio">% Integrante 1 (si personalizado)</label><input id="cfg-custom-ratio" type="number" min="10" max="90" step="1" /></div>
-                <div class="field"><label for="cfg-active-month">Mes activo</label><input id="cfg-active-month" type="month" required /></div>
-                <div class="field">
-                  <label for="cfg-theme">Apariencia</label>
-                  <select id="cfg-theme">
-                    <option value="nuestra-cuenta">Suave pastel (Claro)</option>
-                    <option value="dark">Modo oscuro suave</option>
-                  </select>
-                </div>
-                <div class="field full" style="flex-direction:row;justify-content:flex-end">
-                  <button class="btn btn-primary" type="submit">Guardar configuración</button>
-                </div>
-              </form>
-            </div>
-
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h3 class="card-title">Privacidad de Mi espacio</h3>
-                  <div class="card-sub">PIN opcional para proteger el espacio individual de cada persona</div>
-                </div>
-              </div>
-              <form id="form-cfg-pins" class="form-grid">
-                <div class="field"><label for="cfg-pin-a" id="lbl-pin-a">PIN Integrante 1 (vacío = sin PIN)</label><input id="cfg-pin-a" type="password" inputmode="numeric" maxlength="6" placeholder="Ej. 1234" /></div>
-                <div class="field"><label for="cfg-pin-b" id="lbl-pin-b">PIN Integrante 2 (vacío = sin PIN)</label><input id="cfg-pin-b" type="password" inputmode="numeric" maxlength="6" placeholder="Ej. 5678" /></div>
-                <div class="field full" style="flex-direction:row;justify-content:flex-end">
-                  <button class="btn btn-pink" type="submit">Guardar PINs</button>
-                </div>
-              </form>
-              <hr style="border:none;border-top:1px solid var(--border);margin:16px 0" />
-              <div class="card-head" style="margin-bottom:8px">
-                <div>
-                  <h3 class="card-title">Sincronización en pareja</h3>
-                  <div class="card-sub">Comparte solo movimientos, deudas y metas compartidas (nunca tu espacio privado)</div>
-                </div>
-              </div>
-              <div class="inline-filters">
-                <button class="btn btn-soft btn-sm" id="btn-sync-export" type="button">📤 Exportar paquete pareja</button>
-                <label class="btn btn-sm" for="sync-import-file" style="cursor:pointer">📥 Importar paquete pareja</label>
-                <input id="sync-import-file" type="file" accept="application/json" style="display:none" />
-              </div>
-            </div>
+            </form>
           </div>
 
           <div class="card">
             <div class="card-head">
               <div>
-                <h3 class="card-title">Respaldo y datos</h3>
-                <div class="card-sub">Exporta tu historial o restaura los datos de ejemplo</div>
+                <h3 class="card-title">Privacidad de Mi espacio</h3>
+                <div class="card-sub">PIN opcional para proteger las finanzas personales</div>
+              </div>
+            </div>
+            <form id="form-cfg-pins" class="form-grid">
+              <div class="field"><label for="cfg-pin-a" id="lbl-pin-a">PIN Integrante 1 (vacío = sin PIN)</label><input id="cfg-pin-a" type="password" inputmode="numeric" maxlength="6" placeholder="Ej. 1234" /></div>
+              <div class="field"><label for="cfg-pin-b" id="lbl-pin-b">PIN Integrante 2 (vacío = sin PIN)</label><input id="cfg-pin-b" type="password" inputmode="numeric" maxlength="6" placeholder="Ej. 5678" /></div>
+              <div class="field full" style="flex-direction:row;justify-content:flex-end">
+                <button class="btn btn-pink" type="submit">Guardar PINs</button>
+              </div>
+            </form>
+            <hr style="border:none;border-top:1px solid var(--border);margin:16px 0" />
+            <div class="card-head" style="margin-bottom:8px">
+              <div>
+                <h3 class="card-title">Sincronización en pareja</h3>
+                <div class="card-sub">Comparte solo movimientos, deudas y metas conjuntas (nunca tu espacio privado)</div>
               </div>
             </div>
             <div class="inline-filters">
-              <button class="btn btn-soft" id="btn-export-json" type="button">💾 Exportar JSON</button>
-              <button class="btn btn-soft" id="btn-export-csv" type="button">📄 Exportar CSV</button>
-              <label class="btn" for="import-json-file" style="cursor:pointer">📂 Importar JSON</label>
-              <input id="import-json-file" type="file" accept="application/json" style="display:none" />
-              <button class="btn btn-danger" id="btn-reset-demo" type="button">🔄 Restaurar demo</button>
+              <button class="btn btn-soft btn-sm" id="btn-sync-export" type="button">Exportar paquete pareja</button>
+              <label class="btn btn-sm" for="sync-import-file" style="cursor:pointer">Importar paquete pareja</label>
+              <input id="sync-import-file" type="file" accept="application/json" style="display:none" />
             </div>
           </div>
-        </section>
-      </main>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">Respaldo y datos de ejemplo</h3>
+              <div class="card-sub">Exporta tu historial completo en COP o restaura la demo</div>
+            </div>
+          </div>
+          <div class="inline-filters">
+            <button class="btn btn-soft" id="btn-export-json" type="button">Exportar JSON</button>
+            <button class="btn btn-soft" id="btn-export-csv" type="button">Exportar CSV</button>
+            <label class="btn" for="import-json-file" style="cursor:pointer">Importar JSON</label>
+            <input id="import-json-file" type="file" accept="application/json" style="display:none" />
+            <button class="btn btn-danger" id="btn-reset-demo" type="button">Restaurar demo</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- MENÚ INFERIOR FIJO ESTILO iOS (4 OPCIONES) -->
+    <div class="tabbar-wrap">
+      <nav class="tabbar" id="main-nav" aria-label="Navegación principal">
+        <button class="nav-btn active" data-view="home" type="button">
+          <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.8V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.8"/></svg>
+          <span>Inicio</span>
+        </button>
+        <button class="nav-btn" data-view="reports" type="button">
+          <svg viewBox="0 0 24 24"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20v-4"/></svg>
+          <span>Reportes</span>
+        </button>
+        <button class="nav-btn" data-view="calendar" type="button">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+          <span>Calendario</span>
+        </button>
+        <button class="nav-btn" data-view="settings" type="button">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Configuración</span>
+        </button>
+      </nav>
     </div>
   </div>
 
-  <!-- MODAL MOVIMIENTO -->
+  <!-- MODAL MOVIMIENTO (iOS PageSheet) -->
   <div class="modal-bg" id="modal-tx">
     <div class="modal">
+      <div class="sheet-handle"></div>
       <div class="modal-head"><h3 id="modal-tx-title">Nuevo movimiento</h3><button class="icon-btn" data-close="modal-tx" type="button">✕</button></div>
       <form id="form-tx" class="form-grid">
         <input type="hidden" id="tx-id" />
-        <div class="field"><label for="tx-type">Tipo</label><select id="tx-type"><option value="expense">Gasto</option><option value="income">Ingreso</option><option value="saving">Ahorro</option></select></div>
-        <div class="field"><label for="tx-date">Fecha</label><input id="tx-date" type="date" required /></div>
-        <div class="field full"><label for="tx-title">Descripción</label><input id="tx-title" type="text" placeholder="Ej. Mercado del mes, Quincena, Cena..." required /></div>
-        <div class="field"><label for="tx-amount">Monto (COP)</label><input id="tx-amount" type="number" min="1" step="100" required /></div>
+        <input type="hidden" id="tx-type" value="expense" />
+        <input type="hidden" id="tx-space" value="ours" />
+        <input type="hidden" id="tx-payer" value="A" />
+
+        <div class="field full">
+          <label>Tipo de movimiento</label>
+          <div class="pill-group" id="tx-type-pills">
+            <button class="pill-choice active" data-choice="expense" type="button">Gasto</button>
+            <button class="pill-choice" data-choice="income" type="button">Ingreso</button>
+            <button class="pill-choice" data-choice="saving" type="button">Ahorro</button>
+          </div>
+        </div>
+
+        <div class="field full">
+          <label for="tx-amount">Valor en pesos colombianos (COP)</label>
+          <input id="tx-amount" class="amount-hero-input" type="number" min="1" step="100" placeholder="$ 0" required />
+        </div>
+
+        <div class="field full">
+          <label>¿En qué espacio va?</label>
+          <div class="pill-group" id="tx-space-pills">
+            <button class="pill-choice active" data-space-choice="ours" type="button">En pareja (Compartido)</button>
+            <button class="pill-choice" data-space-choice="private" type="button">Mi espacio (Individual)</button>
+          </div>
+        </div>
+
+        <div class="field full">
+          <label>Usuario que realiza el movimiento</label>
+          <div class="pill-group" id="tx-payer-pills"></div>
+        </div>
+
         <div class="field"><label for="tx-category">Categoría</label><select id="tx-category"></select></div>
-        <div class="field"><label for="tx-space">Espacio</label><select id="tx-space"><option value="ours">💑 En pareja (Compartido)</option><option value="private">🔒 Mi espacio (Privado)</option></select></div>
-        <div class="field"><label for="tx-payer">Quién registra / paga</label><select id="tx-payer"></select></div>
+        <div class="field"><label for="tx-date">Fecha</label><input id="tx-date" type="date" required /></div>
+        <div class="field full"><label for="tx-title">Descripción</label><input id="tx-title" type="text" placeholder="Ej. Mercado, Cena juntos, Salario..." required /></div>
         <div class="field full"><div class="scope-hint" id="tx-scope-hint"><span id="tx-scope-hint-text"></span><button class="btn btn-soft btn-sm" id="btn-apply-hint" type="button">Aplicar</button></div></div>
         <div class="field full"><label for="tx-notes">Nota (opcional)</label><input id="tx-notes" type="text" placeholder="Detalle adicional..." /></div>
         <div class="modal-foot full"><button class="btn" data-close="modal-tx" type="button">Cancelar</button><button class="btn btn-primary" type="submit">Guardar movimiento</button></div>
@@ -335,6 +451,7 @@
   <!-- MODAL DEUDA -->
   <div class="modal-bg" id="modal-debt">
     <div class="modal">
+      <div class="sheet-handle"></div>
       <div class="modal-head"><h3>Registrar deuda entre integrantes</h3><button class="icon-btn" data-close="modal-debt" type="button">✕</button></div>
       <form id="form-debt" class="form-grid">
         <div class="field"><label for="debt-debtor">Quién debe</label><select id="debt-debtor"></select></div>
@@ -350,6 +467,7 @@
   <!-- MODAL ABONO DEUDA -->
   <div class="modal-bg" id="modal-debt-pay">
     <div class="modal">
+      <div class="sheet-handle"></div>
       <div class="modal-head"><h3>Registrar abono a deuda</h3><button class="icon-btn" data-close="modal-debt-pay" type="button">✕</button></div>
       <form id="form-debt-pay" class="form-grid">
         <input type="hidden" id="pay-debt-id" />
@@ -365,10 +483,11 @@
   <!-- MODAL META DE AHORRO -->
   <div class="modal-bg" id="modal-goal">
     <div class="modal">
+      <div class="sheet-handle"></div>
       <div class="modal-head"><h3>Nueva meta de ahorro</h3><button class="icon-btn" data-close="modal-goal" type="button">✕</button></div>
       <form id="form-goal" class="form-grid">
-        <div class="field full"><label for="goal-name">Nombre de la meta</label><input id="goal-name" type="text" placeholder="Ej. Viaje, Fondo de emergencia, Celular..." required /></div>
-        <div class="field"><label for="goal-scope">Espacio</label><select id="goal-scope"><option value="ours">💑 Compartida (En pareja)</option><option value="private">🔒 Personal (Mi espacio)</option></select></div>
+        <div class="field full"><label for="goal-name">Nombre de la meta</label><input id="goal-name" type="text" placeholder="Ej. Viaje a Brasil, Fondo de emergencia..." required /></div>
+        <div class="field"><label for="goal-scope">Espacio</label><select id="goal-scope"><option value="ours">En pareja (Compartida)</option><option value="private">Mi espacio (Personal)</option></select></div>
         <div class="field"><label for="goal-icon">Ícono</label><input id="goal-icon" type="text" value="🎯" maxlength="4" /></div>
         <div class="field"><label for="goal-target">Valor objetivo (COP)</label><input id="goal-target" type="number" min="1000" step="10000" required /></div>
         <div class="field"><label for="goal-current">Ahorrado inicial (COP)</label><input id="goal-current" type="number" min="0" step="10000" value="0" /></div>
@@ -382,6 +501,7 @@
   <!-- MODAL APORTAR A META -->
   <div class="modal-bg" id="modal-goal-contrib">
     <div class="modal">
+      <div class="sheet-handle"></div>
       <div class="modal-head"><h3 id="contrib-goal-title">Aportar a meta</h3><button class="icon-btn" data-close="modal-goal-contrib" type="button">✕</button></div>
       <form id="form-goal-contrib" class="form-grid">
         <input type="hidden" id="contrib-goal-id" />
@@ -396,6 +516,7 @@
   <!-- MODAL PIN PRIVACIDAD -->
   <div class="modal-bg" id="modal-pin">
     <div class="modal" style="max-width:360px">
+      <div class="sheet-handle"></div>
       <div class="modal-head"><h3 id="pin-title">Desbloquear Mi espacio</h3><button class="icon-btn" data-close="modal-pin" type="button">✕</button></div>
       <form id="form-pin" class="form-grid">
         <div class="field full"><label for="pin-input">Ingresa tu PIN privado</label><input id="pin-input" type="password" inputmode="numeric" maxlength="6" required /></div>
@@ -406,7 +527,7 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="/static/charts.js?v=nc2"></script>
-  <script src="/static/app.js?v=nc2"></script>
+  <script src="/static/charts.js?v=nc3"></script>
+  <script src="/static/app.js?v=nc3"></script>
 </body>
 </html>
