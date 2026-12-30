@@ -269,12 +269,62 @@
       return cloneDeep(normalized);
     }
 
+    listDebts() {
+      const st = this._readRaw() || getDeps().seed.getDemoSeed();
+      const list = Array.isArray(st.debts) ? st.debts : (getDeps().seed.getDemoSeed().debts || []);
+      return cloneDeep(list)
+        .map((d) => ({
+          ...d,
+          amount_cop: Number(d.amount_cop || 0),
+          paid_cop: Number(d.paid_cop || 0),
+          payments: Array.isArray(d.payments) ? d.payments : [],
+        }))
+        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id || '').localeCompare(String(a.id || '')));
+    }
+
+    upsertDebt(debt) {
+      const st = this._readRaw() || getDeps().seed.getDemoSeed();
+      const list = Array.isArray(st.debts) ? st.debts : [];
+      const pays = Array.isArray(debt.payments) ? debt.payments : [];
+      const amountCop = Math.round(Number(debt.amount_cop || 0) * 100) / 100;
+      const paidCop = Math.round(Number(debt.paid_cop ?? pays.reduce((s, p) => s + Number(p.amount_cop || 0), 0)) * 100) / 100;
+      const status = paidCop >= amountCop && amountCop > 0 ? 'pagada' : (paidCop > 0 ? 'parcial' : 'pendiente');
+      const normalized = {
+        id: String(debt.id),
+        date: String(debt.date || new Date().toISOString().slice(0, 10)),
+        debtor: String(debt.debtor),
+        creditor: String(debt.creditor),
+        amount_cop: amountCop,
+        paid_cop: paidCop,
+        reason: String(debt.reason || 'Deuda entre integrantes'),
+        status,
+        payments: pays,
+      };
+      const idx = list.findIndex((item) => item.id === normalized.id);
+      if (idx >= 0) list[idx] = normalized;
+      else list.push(normalized);
+      st.debts = list;
+      this._writeRaw(st);
+      return cloneDeep(normalized);
+    }
+
+    deleteDebt(debtId) {
+      const st = this._readRaw() || getDeps().seed.getDemoSeed();
+      const list = Array.isArray(st.debts) ? st.debts : [];
+      const next = list.filter((item) => item.id !== debtId);
+      if (next.length === list.length) return false;
+      st.debts = next;
+      this._writeRaw(st);
+      return true;
+    }
+
     exportState() {
       return {
         config: this.getConfig(),
         transactions: this.listTransactions(),
         goals: this.listGoals(),
         settlements: this.listSettlements(),
+        debts: this.listDebts(),
       };
     }
 
@@ -286,11 +336,13 @@
         transactions: [],
         goals: [],
         settlements: [],
+        debts: [],
       };
       this._writeRaw(cleanState);
       for (const tx of payload.transactions || []) this.upsertTransaction(tx);
       for (const g of payload.goals || []) this.upsertGoal(g);
       for (const s of payload.settlements || []) this.addSettlement(s);
+      for (const d of payload.debts || []) this.upsertDebt(d);
       return this.exportState();
     }
 
@@ -322,11 +374,14 @@
       const txs = storage.listTransactions();
       const goals = storage.listGoals();
       const settlements = storage.listSettlements();
+      const debts = storage.listDebts();
 
       const couple = engine.computeCoupleSettlement(config, txs, settlements, activeMonth);
       const summary = engine.computeSummary(config, txs, goals, activeMonth, activeMode, activeProfile);
       const catBudgets = engine.computeCategoryBudgets(config, txs, activeMonth, activeMode, activeProfile);
       const evalGoals = engine.evaluateGoals(goals, config, activeMonth);
+      const debtsEval = engine.evaluateDebts(debts, config);
+      const spaceOverview = engine.computeSpaceOverview(config, txs, evalGoals, debtsEval, couple, activeMonth, activeProfile);
       const alerts = engine.computeAlerts(config, summary, couple, evalGoals, catBudgets);
       const cashflow = engine.computeCashflowProjection(config, summary, goals);
       const allTags = Array.from(new Set(txs.flatMap((t) => t.tags || []))).sort();
@@ -335,6 +390,9 @@
         summary,
         couple,
         goals: evalGoals,
+        debts: debtsEval.items,
+        debts_summary: debtsEval,
+        space_overview: spaceOverview,
         category_budgets: catBudgets,
         all_tags: allTags,
         alerts,
@@ -428,6 +486,8 @@
             cfg.rule_split = { ...(cfg.rule_split || {}), ...val };
           } else if (key === 'category_budgets_cop' && val && typeof val === 'object') {
             cfg.category_budgets_cop = { ...(cfg.category_budgets_cop || {}), ...val };
+          } else if (key === 'privacy_pins' && val && typeof val === 'object') {
+            cfg.privacy_pins = { ...(cfg.privacy_pins || { A: '', B: '' }), ...val };
           } else if (key === 'active_profile') {
             const prof = String(val || '').toUpperCase();
             if (!['A', 'B'].includes(prof)) return errResp("Perfil inválido: usa 'A' (Cristian) o 'B' (Jenni)", 422);
@@ -628,16 +688,88 @@
           body.question || '', cfg, storage.listTransactions(), storage.listGoals(), storage.listSettlements(), activeMonth, body.mode || null, body.profile || null
         ));
       }
+      if (m === 'POST' && path === '/api/transactions/suggest-scope') {
+        const body = parseBody(rawBody);
+        return jsonResp(engine.suggestTransactionScope(body.title || '', body.category || 'General', body.type || 'expense', storage.getConfig(), body.profile || null));
+      }
+      if (m === 'GET' && path === '/api/debts') {
+        return jsonResp(engine.evaluateDebts(storage.listDebts(), storage.getConfig()));
+      }
+      if (m === 'POST' && path === '/api/debts') {
+        const body = parseBody(rawBody);
+        if (body.debtor === body.creditor) return errResp('Quien debe y quien recibe deben ser personas distintas', 400);
+        const cfg = storage.getConfig();
+        const dId = body.id || `debt_${randomHex8()}`;
+        const dDate = body.date || `${cfg.active_month || '2027-01'}-${String(cfg.current_day_of_month || 18).padStart(2, '0')}`;
+        const debt = storage.upsertDebt({ id: dId, date: dDate, debtor: body.debtor, creditor: body.creditor, amount_cop: Number(body.amount_cop), paid_cop: Number(body.paid_cop || 0), reason: body.reason || 'Deuda entre integrantes', payments: body.payments || [] });
+        return jsonResp({ debt, dashboard: buildDashboard() });
+      }
+      const debtPayMatch = path.match(/^\/api\/debts\/([^/]+)\/pay$/);
+      if (m === 'POST' && debtPayMatch) {
+        const debtId = decodeURIComponent(debtPayMatch[1]);
+        const target = storage.listDebts().find((d) => d.id === debtId);
+        if (!target) return errResp('Deuda no encontrada', 404);
+        const body = parseBody(rawBody);
+        const cfg = storage.getConfig();
+        const payDate = body.date || `${cfg.active_month || '2027-01'}-${String(cfg.current_day_of_month || 18).padStart(2, '0')}`;
+        const pays = [...(target.payments || []), { id: `pay_${randomHex8()}`, date: payDate, amount_cop: Number(body.amount_cop), note: String(body.note || 'Abono') }];
+        target.payments = pays;
+        target.paid_cop = pays.reduce((s, p) => s + Number(p.amount_cop || 0), 0);
+        const updated = storage.upsertDebt(target);
+        return jsonResp({ debt: updated, dashboard: buildDashboard() });
+      }
+      const debtMatch = path.match(/^\/api\/debts\/([^/]+)$/);
+      if (debtMatch) {
+        const debtId = decodeURIComponent(debtMatch[1]);
+        if (m === 'DELETE') {
+          if (!storage.deleteDebt(debtId)) return errResp('Deuda no encontrada', 404);
+          return jsonResp({ deleted: debtId, dashboard: buildDashboard() });
+        }
+        if (m === 'PUT') {
+          const body = parseBody(rawBody);
+          const debt = storage.upsertDebt({ ...body, id: debtId });
+          return jsonResp({ debt, dashboard: buildDashboard() });
+        }
+      }
+      if (m === 'GET' && path === '/api/reports') {
+        const cfg = storage.getConfig();
+        const activeMonth = searchParams.get('month') || cfg.active_month || '2027-01';
+        const period = searchParams.get('period') || '1m';
+        const scope = searchParams.get('scope') || 'pareja';
+        const profile = searchParams.get('profile') || null;
+        return jsonResp(engine.computeReports(cfg, storage.listTransactions(), storage.listGoals(), storage.listDebts(), storage.listSettlements(), activeMonth, period, scope, profile));
+      }
+      if (m === 'GET' && path === '/api/calendar') {
+        const cfg = storage.getConfig();
+        const activeMonth = searchParams.get('month') || cfg.active_month || '2027-01';
+        const mode = searchParams.get('mode') || cfg.mode || 'pareja';
+        const profile = searchParams.get('profile') || null;
+        return jsonResp(engine.computeCalendarData(cfg, storage.listTransactions(), activeMonth, mode, profile));
+      }
       if (m === 'GET' && path === '/api/couple/sync-export') {
         const cfg = storage.getConfig();
-        return jsonResp(engine.buildCoupleSyncPackage(cfg, storage.listTransactions(), searchParams.get('month') || null));
+        return jsonResp(engine.buildCoupleSyncPackage(cfg, storage.listTransactions(), searchParams.get('month') || null, storage.listDebts(), storage.listGoals()));
       }
       if (m === 'POST' && path === '/api/couple/sync-import') {
         const body = parseBody(rawBody);
         const cfg = storage.getConfig();
         const res = engine.mergeCoupleSyncPackage(storage.listTransactions(), body, cfg);
         for (const tx of res.added) storage.upsertTransaction(tx);
-        return jsonResp({ added_count: res.added_count, skipped_count: res.skipped_count, dashboard: buildDashboard() });
+        let debtsAdded = 0;
+        const existingDebtIds = new Set(storage.listDebts().map((d) => d.id));
+        for (const d of (body.debts || [])) {
+          if (d && ['A', 'B'].includes(d.debtor) && ['A', 'B'].includes(d.creditor) && d.debtor !== d.creditor && !existingDebtIds.has(d.id)) {
+            storage.upsertDebt(d); debtsAdded += 1;
+          }
+        }
+        let goalsAdded = 0;
+        const existingGoalIds = new Set(storage.listGoals().map((g) => g.id));
+        for (const g of (body.goals || [])) {
+          if (g && g.scope === 'ours' && !existingGoalIds.has(g.id)) {
+            storage.upsertGoal(g); goalsAdded += 1;
+          }
+        }
+        return jsonResp({ added_count: res.added_count, skipped_count: res.skipped_count, debts_added: debtsAdded, goals_added: goalsAdded, dashboard: buildDashboard() });
       }
       if (m === 'POST' && path === '/api/reset-demo') {
         storage.resetDemo();

@@ -24,7 +24,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "ant_expense_threshold_cop": 35000.0,
     "emergency_target_months": 6,
     "saving_streak_weeks": 7,
-    "theme": "warm-light",
+    "theme": "nuestra-cuenta",
+    "privacy_pins": {"A": "", "B": ""},
+    "remote_sync_url": "",
     "rollover_enabled": False,
     "rollover_carry_cop": 185000.0,
     "category_budgets_cop": {
@@ -201,6 +203,109 @@ DEFAULT_TRANSACTIONS: list[dict[str, Any]] = [
         "bucket": "savings", "scope": "mine", "payer": "A", "is_ant_expense": False, "recurring": True,
         "tags": ["usd", "quincena"], "notes": "Ahorro individual en dólares"
     },
+    # Histórico breve 2026-12 y 2026-11 para reportes de 3 meses y año completo
+    {
+        "id": "tx_2612_inc_a", "date": "2026-12-01", "type": "income", "title": "Salario diciembre Cristian",
+        "amount": 5200000, "currency": "COP", "amount_cop": 5200000, "category": "Salario",
+        "bucket": "needs", "scope": "mine", "payer": "A", "is_ant_expense": False, "recurring": True,
+        "tags": ["quincena", "bancolombia"], "notes": "Ingreso mensual diciembre"
+    },
+    {
+        "id": "tx_2612_inc_b", "date": "2026-12-01", "type": "income", "title": "Salario diciembre Jenni",
+        "amount": 3400000, "currency": "COP", "amount_cop": 3400000, "category": "Salario",
+        "bucket": "needs", "scope": "yours", "payer": "B", "is_ant_expense": False, "recurring": True,
+        "tags": ["quincena", "bancolombia"], "notes": "Ingreso mensual diciembre"
+    },
+    {
+        "id": "tx_2612_arr", "date": "2026-12-02", "type": "expense", "title": "Arriendo diciembre",
+        "amount": 1850000, "currency": "COP", "amount_cop": 1850000, "category": "Vivienda",
+        "bucket": "needs", "scope": "ours", "payer": "A", "is_ant_expense": False, "recurring": True,
+        "tags": ["hogar"], "notes": "Arriendo hogar"
+    },
+    {
+        "id": "tx_2612_mer", "date": "2026-12-08", "type": "expense", "title": "Mercado diciembre",
+        "amount": 980000, "currency": "COP", "amount_cop": 980000, "category": "Mercado",
+        "bucket": "needs", "scope": "ours", "payer": "B", "is_ant_expense": False, "recurring": False,
+        "tags": ["hogar"], "notes": "Mercado compartido"
+    },
+    {
+        "id": "tx_2612_serv", "date": "2026-12-10", "type": "expense", "title": "Servicios públicos diciembre",
+        "amount": 410000, "currency": "COP", "amount_cop": 410000, "category": "Servicios",
+        "bucket": "needs", "scope": "ours", "payer": "B", "is_ant_expense": False, "recurring": True,
+        "tags": ["hogar"], "notes": "Agua, energía e internet"
+    },
+    {
+        "id": "tx_2612_sal", "date": "2026-12-20", "type": "expense", "title": "Cena navideña en pareja",
+        "amount": 290000, "currency": "COP", "amount_cop": 290000, "category": "Salidas",
+        "bucket": "wants", "scope": "ours", "payer": "A", "is_ant_expense": False, "recurring": False,
+        "tags": ["pareja"], "notes": "Celebración fin de año"
+    },
+    {
+        "id": "tx_2612_per_a", "date": "2026-12-14", "type": "expense", "title": "Transporte y regalos personales",
+        "amount": 480000, "currency": "COP", "amount_cop": 480000, "category": "Transporte",
+        "bucket": "needs", "scope": "mine", "payer": "A", "is_ant_expense": False, "recurring": False,
+        "tags": ["nu"], "notes": "Gasto personal Cristian"
+    },
+    {
+        "id": "tx_2612_per_b", "date": "2026-12-16", "type": "expense", "title": "Cuidado personal y ropa",
+        "amount": 320000, "currency": "COP", "amount_cop": 320000, "category": "Estilo de vida",
+        "bucket": "wants", "scope": "yours", "payer": "B", "is_ant_expense": False, "recurring": False,
+        "tags": ["bancolombia"], "notes": "Gasto personal Jenni"
+    },
+    {
+        "id": "tx_2612_sav", "date": "2026-12-05", "type": "saving", "title": "Ahorro Viaje Brasil diciembre",
+        "amount": 900000, "currency": "COP", "amount_cop": 900000, "category": "Meta Brasil 2027",
+        "bucket": "savings", "scope": "ours", "payer": "A", "is_ant_expense": False, "recurring": True,
+        "tags": ["brasil2027"], "notes": "Aporte mensual meta compartida"
+    },
+    {
+        "id": "tx_2611_inc_a", "date": "2026-11-01", "type": "income", "title": "Salario noviembre Cristian",
+        "amount": 5200000, "currency": "COP", "amount_cop": 5200000, "category": "Salario",
+        "bucket": "needs", "scope": "mine", "payer": "A", "is_ant_expense": False, "recurring": True,
+        "tags": ["quincena"], "notes": "Ingreso mensual noviembre"
+    },
+    {
+        "id": "tx_2611_inc_b", "date": "2026-11-01", "type": "income", "title": "Salario noviembre Jenni",
+        "amount": 3400000, "currency": "COP", "amount_cop": 3400000, "category": "Salario",
+        "bucket": "needs", "scope": "yours", "payer": "B", "is_ant_expense": False, "recurring": True,
+        "tags": ["quincena"], "notes": "Ingreso mensual noviembre"
+    },
+    {
+        "id": "tx_2611_arr", "date": "2026-11-02", "type": "expense", "title": "Arriendo noviembre",
+        "amount": 1850000, "currency": "COP", "amount_cop": 1850000, "category": "Vivienda",
+        "bucket": "needs", "scope": "ours", "payer": "A", "is_ant_expense": False, "recurring": True,
+        "tags": ["hogar"], "notes": "Arriendo hogar"
+    },
+    {
+        "id": "tx_2611_mer", "date": "2026-11-09", "type": "expense", "title": "Mercado noviembre",
+        "amount": 920000, "currency": "COP", "amount_cop": 920000, "category": "Mercado",
+        "bucket": "needs", "scope": "ours", "payer": "B", "is_ant_expense": False, "recurring": False,
+        "tags": ["hogar"], "notes": "Mercado hogar"
+    },
+    {
+        "id": "tx_2611_serv", "date": "2026-11-11", "type": "expense", "title": "Servicios públicos noviembre",
+        "amount": 395000, "currency": "COP", "amount_cop": 395000, "category": "Servicios",
+        "bucket": "needs", "scope": "ours", "payer": "B", "is_ant_expense": False, "recurring": True,
+        "tags": ["hogar"], "notes": "Servicios del apartamento"
+    },
+    {
+        "id": "tx_2611_per_a", "date": "2026-11-15", "type": "expense", "title": "Transporte y cafetería noviembre",
+        "amount": 360000, "currency": "COP", "amount_cop": 360000, "category": "Transporte",
+        "bucket": "needs", "scope": "mine", "payer": "A", "is_ant_expense": False, "recurring": False,
+        "tags": ["nu"], "notes": "Gasto personal Cristian"
+    },
+    {
+        "id": "tx_2611_per_b", "date": "2026-11-18", "type": "expense", "title": "Transporte y bienestar Jenni",
+        "amount": 295000, "currency": "COP", "amount_cop": 295000, "category": "Transporte",
+        "bucket": "needs", "scope": "yours", "payer": "B", "is_ant_expense": False, "recurring": False,
+        "tags": ["bancolombia"], "notes": "Gasto personal Jenni"
+    },
+    {
+        "id": "tx_2611_sav", "date": "2026-11-04", "type": "saving", "title": "Ahorro conjunto noviembre",
+        "amount": 850000, "currency": "COP", "amount_cop": 850000, "category": "Meta Brasil 2027",
+        "bucket": "savings", "scope": "ours", "payer": "A", "is_ant_expense": False, "recurring": True,
+        "tags": ["brasil2027"], "notes": "Aporte mensual"
+    },
 ]
 
 
@@ -278,6 +383,34 @@ DEFAULT_SETTLEMENTS: list[dict[str, Any]] = [
 ]
 
 
+DEFAULT_DEBTS: list[dict[str, Any]] = [
+    {
+        "id": "debt_01",
+        "date": "2027-01-08",
+        "debtor": "B",
+        "creditor": "A",
+        "amount_cop": 180000.0,
+        "paid_cop": 80000.0,
+        "reason": "Tiquetes escapada fin de semana",
+        "status": "parcial",
+        "payments": [
+            {"id": "pay_01", "date": "2027-01-14", "amount_cop": 80000.0, "note": "Primer abono Nequi"}
+        ],
+    },
+    {
+        "id": "debt_02",
+        "date": "2027-01-15",
+        "debtor": "A",
+        "creditor": "B",
+        "amount_cop": 95000.0,
+        "paid_cop": 0.0,
+        "reason": "Compra farmacia y aseo hogar",
+        "status": "pendiente",
+        "payments": [],
+    },
+]
+
+
 def get_demo_seed() -> dict[str, Any]:
     """Devuelve una copia limpia del estado semilla Colombia 2027."""
     return {
@@ -285,4 +418,5 @@ def get_demo_seed() -> dict[str, Any]:
         "transactions": deepcopy(DEFAULT_TRANSACTIONS),
         "goals": deepcopy(DEFAULT_GOALS),
         "settlements": deepcopy(DEFAULT_SETTLEMENTS),
+        "debts": deepcopy(DEFAULT_DEBTS),
     }

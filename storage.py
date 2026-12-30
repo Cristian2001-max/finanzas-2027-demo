@@ -75,6 +75,17 @@ class FinanceStorage:
                     split_mode TEXT NOT NULL,
                     notes TEXT NOT NULL DEFAULT ''
                 );
+                CREATE TABLE IF NOT EXISTS debts (
+                    id TEXT PRIMARY KEY,
+                    date TEXT NOT NULL,
+                    debtor TEXT NOT NULL,
+                    creditor TEXT NOT NULL,
+                    amount_cop REAL NOT NULL,
+                    paid_cop REAL NOT NULL DEFAULT 0,
+                    reason TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'pendiente',
+                    payments_json TEXT NOT NULL DEFAULT '[]'
+                );
                 """
             )
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)").fetchall()}
@@ -207,12 +218,57 @@ class FinanceStorage:
             )
         return stl
 
+    def list_debts(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM debts ORDER BY date DESC, id DESC").fetchall()
+            result = []
+            for r in rows:
+                d = dict(r)
+                raw_pays = d.pop("payments_json", "[]")
+                try:
+                    pays = json.loads(raw_pays) if isinstance(raw_pays, str) else list(raw_pays or [])
+                except Exception:
+                    pays = []
+                d["payments"] = pays
+                d["amount_cop"] = float(d.get("amount_cop", 0.0))
+                d["paid_cop"] = float(d.get("paid_cop", 0.0))
+                result.append(d)
+            return result
+
+    def upsert_debt(self, debt: dict[str, Any]) -> dict[str, Any]:
+        pays = list(debt.get("payments") or [])
+        amount_cop = round(float(debt.get("amount_cop", 0.0)), 2)
+        paid_cop = round(float(debt.get("paid_cop", sum(float(p.get("amount_cop", 0.0)) for p in pays))), 2)
+        status = debt.get("status") or ("pagada" if paid_cop >= amount_cop - 0.5 else ("parcial" if paid_cop > 0 else "pendiente"))
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT OR REPLACE INTO debts
+                (id, date, debtor, creditor, amount_cop, paid_cop, reason, status, payments_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    debt["id"], debt.get("date", ""), debt["debtor"], debt["creditor"],
+                    amount_cop, paid_cop, debt.get("reason", ""), status,
+                    json.dumps(pays, ensure_ascii=False),
+                ),
+            )
+        debt["amount_cop"] = amount_cop
+        debt["paid_cop"] = paid_cop
+        debt["status"] = status
+        debt["payments"] = pays
+        return debt
+
+    def delete_debt(self, debt_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM debts WHERE id = ?", (debt_id,))
+            return cur.rowcount > 0
+
     def export_state(self) -> dict[str, Any]:
         return {
             "config": self.get_config(),
             "transactions": self.list_transactions(),
             "goals": self.list_goals(),
             "settlements": self.list_settlements(),
+            "debts": self.list_debts(),
         }
 
     def import_state(self, state: dict[str, Any]) -> dict[str, Any]:
@@ -221,6 +277,7 @@ class FinanceStorage:
             conn.execute("DELETE FROM transactions")
             conn.execute("DELETE FROM goals")
             conn.execute("DELETE FROM settlements")
+            conn.execute("DELETE FROM debts")
         self.save_config(state.get("config", get_demo_seed()["config"]))
         for tx in state.get("transactions", []):
             self.upsert_transaction(tx)
@@ -228,6 +285,8 @@ class FinanceStorage:
             self.upsert_goal(g)
         for s in state.get("settlements", []):
             self.add_settlement(s)
+        for d in state.get("debts", []):
+            self.upsert_debt(d)
         return self.export_state()
 
     def export_transactions_csv(self) -> str:

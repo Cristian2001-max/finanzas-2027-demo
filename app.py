@@ -25,16 +25,21 @@ from finance_engine import (
     apply_recurring_templates,
     build_couple_sync_package,
     compute_alerts,
+    compute_calendar_data,
     compute_cashflow_projection,
     compute_category_budgets,
     compute_couple_settlement,
+    compute_reports,
+    compute_space_overview,
     compute_summary,
     detect_ant_expense,
+    evaluate_debts,
     evaluate_goals,
     merge_couple_sync_package,
     normalize_tags,
     parse_natural_transactions,
     simulate_colombia_yield,
+    suggest_transaction_scope,
     to_cop,
 )
 from storage import FinanceStorage
@@ -45,7 +50,7 @@ DB_PATH = Path(os.environ.get("FINANZAS_2027_DB", str(BASE_DIR / "data" / "finan
 
 storage = FinanceStorage(DB_PATH)
 
-app = FastAPI(title="Finanzas 2027 Colombia — Individual & Pareja", version="1.0.0")
+app = FastAPI(title="Nuestra Cuenta — Finanzas en Pareja e Individuales", version="2.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -122,6 +127,30 @@ class SettleIn(BaseModel):
     notes: str = "Conciliación mensual Money Date"
 
 
+class DebtIn(BaseModel):
+    id: str | None = None
+    date: str | None = None
+    debtor: str = Field(pattern="^(A|B)$")
+    creditor: str = Field(pattern="^(A|B)$")
+    amount_cop: float = Field(gt=0)
+    reason: str
+    paid_cop: float = Field(default=0.0, ge=0)
+    payments: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class DebtPaymentIn(BaseModel):
+    amount_cop: float = Field(gt=0)
+    date: str | None = None
+    note: str = "Abono de deuda"
+
+
+class SuggestScopeIn(BaseModel):
+    title: str = ""
+    category: str = "General"
+    type: str = "expense"
+    profile: str | None = None
+
+
 def _build_dashboard(
     month: str | None = None,
     mode: str | None = None,
@@ -135,11 +164,14 @@ def _build_dashboard(
     txs = storage.list_transactions()
     goals = storage.list_goals()
     settlements = storage.list_settlements()
+    debts = storage.list_debts()
 
     couple = compute_couple_settlement(config, txs, settlements, active_month)
     summary = compute_summary(config, txs, goals, active_month, mode_override=active_mode, profile_override=active_profile)
     cat_budgets = compute_category_budgets(config, txs, active_month, mode_override=active_mode, profile_override=active_profile)
     eval_goals = evaluate_goals(goals, config, active_month)
+    debts_eval = evaluate_debts(debts, config)
+    space_overview = compute_space_overview(config, txs, eval_goals, debts_eval, couple, active_month, active_profile)
     alerts = compute_alerts(config, summary, couple, eval_goals, category_budgets=cat_budgets)
     cashflow = compute_cashflow_projection(config, summary, goals)
     all_tags = sorted({tag for t in txs for tag in (t.get("tags") or [])})
@@ -148,6 +180,9 @@ def _build_dashboard(
         "summary": summary,
         "couple": couple,
         "goals": eval_goals,
+        "debts": debts_eval["items"],
+        "debts_summary": debts_eval,
+        "space_overview": space_overview,
         "category_budgets": cat_budgets,
         "all_tags": all_tags,
         "alerts": alerts,
@@ -208,6 +243,8 @@ def update_config(payload: dict[str, Any]) -> dict[str, Any]:
             cfg.setdefault("rule_split", {}).update(val)
         elif key == "category_budgets_cop" and isinstance(val, dict):
             cfg.setdefault("category_budgets_cop", {}).update(val)
+        elif key == "privacy_pins" and isinstance(val, dict):
+            cfg.setdefault("privacy_pins", {"A": "", "B": ""}).update({k: str(v or "").strip() for k, v in val.items()})
         elif key == "active_profile":
             prof = str(val or "").upper()
             if prof not in ("A", "B"):
@@ -461,10 +498,115 @@ def ai_insights(body: AiInsightIn) -> dict[str, Any]:
     )
 
 
+@app.post("/api/transactions/suggest-scope")
+def suggest_tx_scope(body: SuggestScopeIn) -> dict[str, Any]:
+    cfg = storage.get_config()
+    return suggest_transaction_scope(body.title, body.category, body.type, cfg, profile=body.profile)
+
+
+@app.get("/api/debts")
+def get_debts() -> dict[str, Any]:
+    return evaluate_debts(storage.list_debts(), storage.get_config())
+
+
+@app.post("/api/debts")
+def create_or_update_debt(item: DebtIn) -> dict[str, Any]:
+    if item.debtor == item.creditor:
+        raise HTTPException(status_code=400, detail="Quien debe y quien recibe deben ser personas distintas")
+    cfg = storage.get_config()
+    d_id = item.id or f"debt_{uuid.uuid4().hex[:8]}"
+    d_date = item.date or f"{cfg.get('active_month', '2027-01')}-{int(cfg.get('current_day_of_month', 18)):02d}"
+    debt = storage.upsert_debt({
+        "id": d_id,
+        "date": d_date,
+        "debtor": item.debtor,
+        "creditor": item.creditor,
+        "amount_cop": round(item.amount_cop, 2),
+        "paid_cop": round(item.paid_cop, 2),
+        "reason": item.reason.strip() or "Deuda entre integrantes",
+        "payments": item.payments,
+    })
+    return {"debt": debt, "dashboard": _build_dashboard()}
+
+
+@app.put("/api/debts/{debt_id}")
+def update_debt(debt_id: str, item: DebtIn) -> dict[str, Any]:
+    item.id = debt_id
+    return create_or_update_debt(item)
+
+
+@app.post("/api/debts/{debt_id}/pay")
+def pay_debt(debt_id: str, body: DebtPaymentIn) -> dict[str, Any]:
+    debts = storage.list_debts()
+    target = next((d for d in debts if d["id"] == debt_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Deuda no encontrada")
+    cfg = storage.get_config()
+    pay_date = body.date or f"{cfg.get('active_month', '2027-01')}-{int(cfg.get('current_day_of_month', 18)):02d}"
+    pays = list(target.get("payments") or [])
+    pays.append({
+        "id": f"pay_{uuid.uuid4().hex[:8]}",
+        "date": pay_date,
+        "amount_cop": round(body.amount_cop, 2),
+        "note": body.note.strip() or "Abono",
+    })
+    target["payments"] = pays
+    target["paid_cop"] = round(sum(float(p.get("amount_cop", 0.0)) for p in pays), 2)
+    updated = storage.upsert_debt(target)
+    return {"debt": updated, "dashboard": _build_dashboard()}
+
+
+@app.delete("/api/debts/{debt_id}")
+def remove_debt(debt_id: str) -> dict[str, Any]:
+    if not storage.delete_debt(debt_id):
+        raise HTTPException(status_code=404, detail="Deuda no encontrada")
+    return {"deleted": debt_id, "dashboard": _build_dashboard()}
+
+
+@app.get("/api/reports")
+def get_reports(
+    period: str = Query("1m", pattern="^(1m|3m|12m)$"),
+    scope: str = Query("pareja", pattern="^(pareja|individual)$"),
+    month: str | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    cfg = storage.get_config()
+    active_month = month or cfg.get("active_month", "2027-01")
+    return compute_reports(
+        cfg,
+        storage.list_transactions(),
+        storage.list_goals(),
+        storage.list_debts(),
+        storage.list_settlements(),
+        active_month,
+        period=period,
+        view_scope=scope,
+        profile=profile,
+    )
+
+
+@app.get("/api/calendar")
+def get_calendar(
+    month: str | None = None,
+    mode: str | None = None,
+    profile: str | None = None,
+) -> dict[str, Any]:
+    cfg = storage.get_config()
+    active_month = month or cfg.get("active_month", "2027-01")
+    active_mode = mode or cfg.get("mode", "pareja")
+    return compute_calendar_data(cfg, storage.list_transactions(), active_month, mode=active_mode, profile=profile)
+
+
 @app.get("/api/couple/sync-export")
 def couple_sync_export(month: str | None = None) -> dict[str, Any]:
     cfg = storage.get_config()
-    return build_couple_sync_package(cfg, storage.list_transactions(), month=month)
+    return build_couple_sync_package(
+        cfg,
+        storage.list_transactions(),
+        month=month,
+        debts=storage.list_debts(),
+        goals=storage.list_goals(),
+    )
 
 
 @app.post("/api/couple/sync-import")
@@ -473,9 +615,24 @@ def couple_sync_import(payload: dict[str, Any]) -> dict[str, Any]:
     res = merge_couple_sync_package(storage.list_transactions(), payload, cfg)
     for tx in res["added"]:
         storage.upsert_transaction(tx)
+    debts_added = 0
+    existing_debt_ids = {d["id"] for d in storage.list_debts()}
+    for d in (payload.get("debts") or []):
+        if isinstance(d, dict) and d.get("debtor") in ("A", "B") and d.get("creditor") in ("A", "B") and d.get("debtor") != d.get("creditor"):
+            if d.get("id") not in existing_debt_ids:
+                storage.upsert_debt(d)
+                debts_added += 1
+    goals_added = 0
+    existing_goal_ids = {g["id"] for g in storage.list_goals()}
+    for g in (payload.get("goals") or []):
+        if isinstance(g, dict) and g.get("scope") == "ours" and g.get("id") not in existing_goal_ids:
+            storage.upsert_goal(g)
+            goals_added += 1
     return {
         "added_count": res["added_count"],
         "skipped_count": res["skipped_count"],
+        "debts_added": debts_added,
+        "goals_added": goals_added,
         "dashboard": _build_dashboard(),
     }
 

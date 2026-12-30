@@ -399,21 +399,24 @@ def compute_summary(
     needs_budget_cop = round(income_cop * (float(rule.get("needs", 50)) / 100.0), 2)
     savings_budget_cop = round(income_cop * (float(rule.get("savings", 20)) / 100.0), 2)
 
-    # Mes Limpio (MonAi default) vs. Rollover mensual opcional
+    # Mes Limpio vs. Rollover mensual opcional
     rollover_enabled = bool(config.get("rollover_enabled", False))
     rollover_cop = 0.0
     if rollover_enabled:
+        carry_cfg = config.get("rollover_carry_cop")
         prev_m = _previous_month(month)
         prev_txs = [t for t in transactions if str(t.get("date", "")).startswith(prev_m)]
         if mode == "individual":
             prev_txs = [t for t in prev_txs if t.get("payer") == active_profile]
-        if prev_txs:
+        if carry_cfg is not None and float(carry_cfg) > 0 and float(carry_cfg) != 185000.0:
+            rollover_cop = round(max(0.0, float(carry_cfg)), 2)
+        elif prev_txs:
             p_inc = sum(float(t["amount_cop"]) for t in prev_txs if t["type"] == "income")
             p_exp = sum(float(t["amount_cop"]) for t in prev_txs if t["type"] == "expense")
             p_sav = sum(float(t["amount_cop"]) for t in prev_txs if t["type"] == "saving")
             rollover_cop = round(max(0.0, p_inc - p_exp - p_sav), 2)
         else:
-            rollover_cop = round(max(0.0, float(config.get("rollover_carry_cop", 185000.0))), 2)
+            rollover_cop = round(max(0.0, float(carry_cfg if carry_cfg is not None else 185000.0)), 2)
 
     effective_wants_budget_cop = round(wants_budget_cop + rollover_cop, 2)
     safe_to_spend_daily_cop = round(max(0.0, effective_wants_budget_cop - wants_cop) / days_remaining, 2)
@@ -1094,19 +1097,438 @@ def answer_finance_question(
     return {"question": q_raw, "answer": answer, "highlights": highlights, "suggested_questions": suggested, "engine": "local-deterministic"}
 
 
+def _month_sequence_back(ref_month: str, count: int) -> list[str]:
+    """Devuelve lista cronológica de `count` meses terminando en `ref_month` (YYYY-MM)."""
+    try:
+        y, m = [int(x) for x in str(ref_month).split("-")[:2]]
+    except Exception:
+        y, m = 2027, 1
+    months: list[str] = []
+    for i in range(count - 1, -1, -1):
+        total = (y * 12 + (m - 1)) - i
+        ny, nm = divmod(total, 12)
+        months.append(f"{ny:04d}-{nm + 1:02d}")
+    return months
+
+
+def _month_short_label(ym: str) -> str:
+    labels = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+    try:
+        y, m = [int(x) for x in str(ym).split("-")[:2]]
+        return f"{labels[m - 1]} {str(y)[-2:]}"
+    except Exception:
+        return str(ym)
+
+
+def suggest_transaction_scope(
+    title: str,
+    category: str,
+    tx_type: str,
+    config: dict[str, Any],
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Sugiere automáticamente si un movimiento es compartido ('ours') o individual ('mine'/'yours')."""
+    active_prof = _resolve_active_profile(config, profile)
+    personal_scope = "yours" if active_prof == "B" else "mine"
+    text = _strip_accents(f"{title} {category}")
+
+    shared_keywords = (
+        "arriendo", "vivienda", "alquiler", "administracion", "servicios", "agua", "energia", "luz",
+        "internet", "gas", "mercado", "supermercado", "super", "aseo", "hogar", "casa", "apartamento",
+        "pareja", "juntos", "nuestro", "nuestra", "compartido", "compartida", "comun", "aniversario",
+        "viaje brasil", "meta brasil", "emergencia", "familia", "renta"
+    )
+    personal_keywords = (
+        "salario", "quincena", "nomina", "sueldo", "honorarios", "freelance", "bono",
+        "transporte", "uber", "taxi", "bus", "metro", "gasolina", "cafe", "cafeteria", "snack",
+        "gimnasio", "gym", "ropa", "zapatos", "peluqueria", "barberia", "personal", "propio",
+        "mio", "mia", "tuyo", "tuya", "reserva usd", "escapada", "cuidado personal", "salud", "medico"
+    )
+
+    for kw in shared_keywords:
+        if kw in text:
+            return {
+                "suggested_scope": "ours",
+                "is_shared": True,
+                "space_label": "En pareja (Compartido)",
+                "reason": f"Detectado gasto/meta común ({kw})",
+                "confidence": "alta",
+            }
+    for kw in personal_keywords:
+        if kw in text:
+            return {
+                "suggested_scope": personal_scope,
+                "is_shared": False,
+                "space_label": "Mi espacio (Individual)",
+                "reason": f"Detectado movimiento personal ({kw})",
+                "confidence": "alta",
+            }
+    if tx_type == "income":
+        return {
+            "suggested_scope": personal_scope,
+            "is_shared": False,
+            "space_label": "Mi espacio (Individual)",
+            "reason": "Los ingresos suelen registrarse en tu espacio personal",
+            "confidence": "media",
+        }
+    default_shared = config.get("mode", "pareja") == "pareja"
+    return {
+        "suggested_scope": "ours" if default_shared else personal_scope,
+        "is_shared": default_shared,
+        "space_label": "En pareja (Compartido)" if default_shared else "Mi espacio (Individual)",
+        "reason": "Basado en tu espacio activo actual",
+        "confidence": "media",
+    }
+
+
+def evaluate_debts(debts: list[dict[str, Any]], config: dict[str, Any]) -> dict[str, Any]:
+    """Evalúa deudas entre integrantes: valor pendiente, pagos realizados, estado y saldo neto."""
+    members = {m["id"]: m["name"] for m in config.get("members", [])}
+    name_a = members.get("A", "Cristian")
+    name_b = members.get("B", "Jenni")
+
+    items: list[dict[str, Any]] = []
+    a_owes_b = 0.0
+    b_owes_a = 0.0
+    pending_count = 0
+
+    for raw in debts or []:
+        amount = round(float(raw.get("amount_cop", 0.0)), 2)
+        pays = list(raw.get("payments") or [])
+        paid = round(float(raw.get("paid_cop", sum(float(p.get("amount_cop", 0.0)) for p in pays))), 2)
+        pending = round(max(0.0, amount - paid), 2)
+        if pending <= 0.01:
+            status = "pagada"
+            pending = 0.0
+        elif paid > 0:
+            status = "parcial"
+        else:
+            status = "pendiente"
+        if status != "pagada":
+            pending_count += 1
+            if raw.get("debtor") == "A" and raw.get("creditor") == "B":
+                a_owes_b += pending
+            elif raw.get("debtor") == "B" and raw.get("creditor") == "A":
+                b_owes_a += pending
+        pct = round(min(100.0, (paid / amount * 100.0) if amount > 0 else 100.0), 1)
+        items.append({
+            **raw,
+            "debtor_name": members.get(raw.get("debtor"), raw.get("debtor", "A")),
+            "creditor_name": members.get(raw.get("creditor"), raw.get("creditor", "B")),
+            "amount_cop": amount,
+            "paid_cop": paid,
+            "pending_cop": pending,
+            "progress_pct": pct,
+            "status": status,
+            "payments": pays,
+        })
+
+    net_diff = round(b_owes_a - a_owes_b, 2)
+    if net_diff > 0:
+        net_obj = {"debtor": "B", "creditor": "A", "net_cop": net_diff, "summary": f"{name_b} le debe {net_diff:,.0f} COP neto a {name_a}"}
+    elif net_diff < 0:
+        net_obj = {"debtor": "A", "creditor": "B", "net_cop": abs(net_diff), "summary": f"{name_a} le debe {abs(net_diff):,.0f} COP neto a {name_b}"}
+    else:
+        net_obj = {"debtor": None, "creditor": None, "net_cop": 0.0, "summary": "Sin deudas pendientes netas entre ambos"}
+
+    return {
+        "items": items,
+        "pending_count": pending_count,
+        "pending_total_cop": round(a_owes_b + b_owes_a, 2),
+        "a_owes_b_cop": round(a_owes_b, 2),
+        "b_owes_a_cop": round(b_owes_a, 2),
+        "net_between_members": net_obj,
+    }
+
+
+def _group_expenses_by_category(txs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    totals: dict[str, float] = {}
+    for t in txs:
+        if t.get("type") == "expense":
+            cat = str(t.get("category") or "General").strip()
+            totals[cat] = totals.get(cat, 0.0) + float(t.get("amount_cop", 0.0))
+    grand = sum(totals.values()) or 1.0
+    rows = [
+        {
+            "category": cat,
+            "emoji": get_category_emoji(cat),
+            "amount_cop": round(val, 2),
+            "pct": round((val / grand) * 100.0, 1),
+        }
+        for cat, val in totals.items()
+    ]
+    rows.sort(key=lambda r: r["amount_cop"], reverse=True)
+    return rows
+
+
+def compute_space_overview(
+    config: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    evaluated_goals: list[dict[str, Any]],
+    debts_eval: dict[str, Any],
+    couple: dict[str, Any],
+    month: str,
+    active_profile: str,
+) -> dict[str, Any]:
+    """Construye vistas separadas y privadas para 'En pareja' y 'Mi espacio' en Nuestra Cuenta."""
+    month_txs = [t for t in transactions if str(t.get("date", "")).startswith(month)]
+    personal_scope = "yours" if active_profile == "B" else "mine"
+
+    # --- Espacio En pareja (solo movimientos compartidos + ingresos globales de soporte) ---
+    shared_txs = [t for t in month_txs if t.get("scope") == "ours"]
+    shared_incomes = [t for t in shared_txs if t.get("type") == "income"]
+    all_month_incomes = [t for t in month_txs if t.get("type") == "income"]
+    shared_income_direct = round(sum(float(t["amount_cop"]) for t in shared_incomes), 2)
+    couple_total_income = round(sum(float(t["amount_cop"]) for t in all_month_incomes), 2)
+    shared_expenses = round(sum(float(t["amount_cop"]) for t in shared_txs if t.get("type") == "expense"), 2)
+    shared_savings = round(sum(float(t["amount_cop"]) for t in shared_txs if t.get("type") == "saving"), 2)
+    shared_available = round((shared_income_direct if shared_income_direct > 0 else couple_total_income) - shared_expenses - shared_savings, 2)
+    shared_goals = [g for g in evaluated_goals if g.get("scope") == "ours"]
+
+    # Resumen por integrante (sin revelar detalles privados del otro)
+    members_summary = []
+    for m in config.get("members", []):
+        mid = m["id"]
+        paid_shared = round(sum(float(t["amount_cop"]) for t in shared_txs if t.get("type") == "expense" and t.get("payer") == mid), 2)
+        saved_shared = round(sum(float(t["amount_cop"]) for t in shared_txs if t.get("type") == "saving" and t.get("payer") == mid), 2)
+        inc_shared = round(sum(float(t["amount_cop"]) for t in shared_txs if t.get("type") == "income" and t.get("payer") == mid), 2)
+        exp_share = couple["active"]["cuota_esperada_a"] if mid == "A" else couple["active"]["cuota_esperada_b"]
+        share_pct = couple["active"]["peso_a_pct"] if mid == "A" else couple["active"]["peso_b_pct"]
+        owes_cop = debts_eval["a_owes_b_cop"] if mid == "A" else debts_eval["b_owes_a_cop"]
+        members_summary.append({
+            "id": mid,
+            "name": m["name"],
+            "monthly_income": float(m.get("monthly_income", 0.0)),
+            "share_pct": share_pct,
+            "paid_shared_cop": paid_shared,
+            "expected_shared_cop": exp_share,
+            "saved_shared_cop": saved_shared,
+            "shared_income_cop": inc_shared,
+            "owes_debts_cop": owes_cop,
+        })
+
+    # --- Mi espacio (estrictamente privado al perfil activo) ---
+    private_txs = [t for t in month_txs if t.get("scope") == personal_scope and t.get("payer") == active_profile]
+    # También incluir ingresos personales del perfil aunque vengan con scope personal
+    my_income = round(sum(float(t["amount_cop"]) for t in private_txs if t.get("type") == "income"), 2)
+    my_expenses = round(sum(float(t["amount_cop"]) for t in private_txs if t.get("type") == "expense"), 2)
+    my_savings = round(sum(float(t["amount_cop"]) for t in private_txs if t.get("type") == "saving"), 2)
+    my_shared_paid = round(sum(float(t["amount_cop"]) for t in shared_txs if t.get("type") in ("expense", "saving") and t.get("payer") == active_profile), 2)
+    my_available = round(my_income - my_expenses - my_savings - my_shared_paid, 2)
+    my_goals = [g for g in evaluated_goals if g.get("scope") == personal_scope]
+    my_goals_saved_total = round(sum(float(g.get("current_amount_cop", 0.0)) for g in my_goals), 2)
+
+    return {
+        "couple_space": {
+            "month": month,
+            "available_cop": shared_available,
+            "income_cop": shared_income_direct if shared_income_direct > 0 else couple_total_income,
+            "shared_income_direct_cop": shared_income_direct,
+            "household_income_cop": couple_total_income,
+            "expenses_cop": shared_expenses,
+            "savings_cop": shared_savings,
+            "categories": _group_expenses_by_category(shared_txs),
+            "members_summary": members_summary,
+            "goals": shared_goals,
+            "recent_transactions": shared_txs[:12],
+        },
+        "private_space": {
+            "month": month,
+            "profile": active_profile,
+            "scope": personal_scope,
+            "available_cop": my_available,
+            "income_cop": my_income,
+            "expenses_cop": my_expenses,
+            "shared_contribution_cop": my_shared_paid,
+            "savings_cop": my_savings,
+            "total_personal_saved_cop": my_goals_saved_total,
+            "categories": _group_expenses_by_category(private_txs),
+            "goals": my_goals,
+            "recent_transactions": private_txs[:15],
+        },
+    }
+
+
+def compute_reports(
+    config: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    goals: list[dict[str, Any]],
+    debts: list[dict[str, Any]],
+    settlements: list[dict[str, Any]],
+    month: str,
+    period: str = "1m",
+    view_scope: str = "pareja",
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Genera reportes de pareja o individuales para 1 mes, 3 meses o año completo (12m)."""
+    active_prof = _resolve_active_profile(config, profile)
+    personal_scope = "yours" if active_prof == "B" else "mine"
+    p_map = {"1m": 1, "3m": 3, "12m": 12}
+    n_months = p_map.get(str(period or "1m").lower(), 1)
+    months_list = _month_sequence_back(month, n_months)
+    months_set = set(months_list)
+
+    period_txs = [t for t in transactions if str(t.get("date", ""))[:7] in months_set]
+    eval_goals = evaluate_goals(goals, config, month)
+    members_map = {m["id"]: m["name"] for m in config.get("members", [])}
+
+    if view_scope == "individual":
+        # Privado: solo movimientos del perfil activo (propios + su aporte compartido al resumen)
+        scoped = [t for t in period_txs if t.get("scope") == personal_scope and t.get("payer") == active_prof]
+        income_cop = round(sum(float(t["amount_cop"]) for t in scoped if t["type"] == "income"), 2)
+        expenses_cop = round(sum(float(t["amount_cop"]) for t in scoped if t["type"] == "expense"), 2)
+        savings_cop = round(sum(float(t["amount_cop"]) for t in scoped if t["type"] == "saving"), 2)
+        saving_capacity_cop = round(max(0.0, income_cop - expenses_cop), 2)
+        saving_capacity_pct = round((saving_capacity_cop / income_cop * 100.0) if income_cop > 0 else 0.0, 1)
+        categories = _group_expenses_by_category(scoped)
+        monthly_series = []
+        for ym in months_list:
+            mtx = [t for t in scoped if str(t.get("date", "")).startswith(ym)]
+            m_inc = round(sum(float(t["amount_cop"]) for t in mtx if t["type"] == "income"), 2)
+            m_exp = round(sum(float(t["amount_cop"]) for t in mtx if t["type"] == "expense"), 2)
+            m_sav = round(sum(float(t["amount_cop"]) for t in mtx if t["type"] == "saving"), 2)
+            monthly_series.append({
+                "month": ym,
+                "label": _month_short_label(ym),
+                "income_cop": m_inc,
+                "expenses_cop": m_exp,
+                "savings_cop": m_sav,
+                "net_cop": round(m_inc - m_exp, 2),
+            })
+        return {
+            "view_scope": "individual",
+            "profile": active_prof,
+            "profile_name": members_map.get(active_prof, active_prof),
+            "period": period,
+            "months": months_list,
+            "income_cop": income_cop,
+            "expenses_cop": expenses_cop,
+            "savings_cop": savings_cop,
+            "saving_capacity_cop": saving_capacity_cop,
+            "saving_capacity_pct": saving_capacity_pct,
+            "categories": categories,
+            "monthly_series": monthly_series,
+            "goals": [g for g in eval_goals if g.get("scope") == personal_scope],
+            "member_contributions": [],
+        }
+
+    # Reporte de pareja: ingresos del hogar/compartidos, gastos compartidos, ahorros compartidos y aportes A vs B
+    shared_txs = [t for t in period_txs if t.get("scope") == "ours"]
+    income_all = round(sum(float(t["amount_cop"]) for t in period_txs if t["type"] == "income"), 2)
+    income_shared_direct = round(sum(float(t["amount_cop"]) for t in shared_txs if t["type"] == "income"), 2)
+    income_cop = income_shared_direct if income_shared_direct > 0 else income_all
+    expenses_cop = round(sum(float(t["amount_cop"]) for t in shared_txs if t["type"] == "expense"), 2)
+    savings_cop = round(sum(float(t["amount_cop"]) for t in shared_txs if t["type"] == "saving"), 2)
+    period_saving_cop = round(savings_cop + max(0.0, income_cop - expenses_cop - savings_cop), 2)
+    categories = _group_expenses_by_category(shared_txs)
+
+    monthly_series = []
+    for ym in months_list:
+        m_all = [t for t in period_txs if str(t.get("date", "")).startswith(ym)]
+        m_sh = [t for t in shared_txs if str(t.get("date", "")).startswith(ym)]
+        m_inc_sh = round(sum(float(t["amount_cop"]) for t in m_sh if t["type"] == "income"), 2)
+        m_inc = m_inc_sh if m_inc_sh > 0 else round(sum(float(t["amount_cop"]) for t in m_all if t["type"] == "income"), 2)
+        m_exp = round(sum(float(t["amount_cop"]) for t in m_sh if t["type"] == "expense"), 2)
+        m_sav = round(sum(float(t["amount_cop"]) for t in m_sh if t["type"] == "saving"), 2)
+        monthly_series.append({
+            "month": ym,
+            "label": _month_short_label(ym),
+            "income_cop": m_inc,
+            "expenses_cop": m_exp,
+            "savings_cop": m_sav,
+            "net_cop": round(m_inc - m_exp, 2),
+        })
+
+    contrib_a = round(sum(float(t["amount_cop"]) for t in shared_txs if t["type"] in ("expense", "saving") and t.get("payer") == "A"), 2)
+    contrib_b = round(sum(float(t["amount_cop"]) for t in shared_txs if t["type"] in ("expense", "saving") and t.get("payer") == "B"), 2)
+    contrib_total = (contrib_a + contrib_b) or 1.0
+    member_contributions = [
+        {"id": "A", "name": members_map.get("A", "Cristian"), "amount_cop": contrib_a, "pct": round(contrib_a / contrib_total * 100.0, 1)},
+        {"id": "B", "name": members_map.get("B", "Jenni"), "amount_cop": contrib_b, "pct": round(contrib_b / contrib_total * 100.0, 1)},
+    ]
+
+    return {
+        "view_scope": "pareja",
+        "period": period,
+        "months": months_list,
+        "income_cop": income_cop,
+        "expenses_cop": expenses_cop,
+        "savings_cop": savings_cop,
+        "period_saving_cop": period_saving_cop,
+        "categories": categories,
+        "monthly_series": monthly_series,
+        "member_contributions": member_contributions,
+        "goals": [g for g in eval_goals if g.get("scope") == "ours"],
+        "debts_summary": evaluate_debts(debts, config),
+    }
+
+
+def compute_calendar_data(
+    config: dict[str, Any],
+    transactions: list[dict[str, Any]],
+    month: str,
+    mode: str = "pareja",
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Construye datos del calendario mensual respetando la privacidad de cada integrante."""
+    active_prof = _resolve_active_profile(config, profile)
+    personal_scope = "yours" if active_prof == "B" else "mine"
+    try:
+        y, m = [int(x) for x in str(month).split("-")[:2]]
+    except Exception:
+        y, m = 2027, 1
+    first_wd, days_in_month = calendar.monthrange(y, m)  # 0=Lunes .. 6=Domingo
+
+    month_txs = [t for t in transactions if str(t.get("date", "")).startswith(f"{y:04d}-{m:02d}")]
+    if mode == "individual":
+        visible_txs = [t for t in month_txs if t.get("scope") == personal_scope and t.get("payer") == active_prof]
+    else:
+        visible_txs = [t for t in month_txs if t.get("scope") == "ours"]
+
+    days_map: dict[str, dict[str, Any]] = {}
+    for d in range(1, days_in_month + 1):
+        ds = f"{y:04d}-{m:02d}-{d:02d}"
+        day_items = [t for t in visible_txs if str(t.get("date", "")) == ds]
+        days_map[ds] = {
+            "date": ds,
+            "day": d,
+            "income_cop": round(sum(float(t["amount_cop"]) for t in day_items if t["type"] == "income"), 2),
+            "expense_cop": round(sum(float(t["amount_cop"]) for t in day_items if t["type"] == "expense"), 2),
+            "saving_cop": round(sum(float(t["amount_cop"]) for t in day_items if t["type"] == "saving"), 2),
+            "count": len(day_items),
+            "items": day_items,
+        }
+
+    return {
+        "month": f"{y:04d}-{m:02d}",
+        "year": y,
+        "month_num": m,
+        "first_weekday": first_wd,
+        "days_in_month": days_in_month,
+        "mode": mode,
+        "profile": active_prof,
+        "days": days_map,
+    }
+
+
 def build_couple_sync_package(
     config: dict[str, Any],
     transactions: list[dict[str, Any]],
     month: str | None = None,
+    debts: list[dict[str, Any]] | None = None,
+    goals: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Empaqueta únicamente movimientos comunes ('ours') para sync ligero en pareja sin login."""
+    """Empaqueta únicamente datos compartidos ('ours' + deudas entre ambos) preservando la privacidad individual."""
     ours = [t for t in transactions if t.get("scope") == "ours" and (not month or str(t.get("date", "")).startswith(month))]
+    shared_goals = [g for g in (goals or []) if g.get("scope") == "ours"]
     return {
-        "schema": "finanzas2027_couple_sync_v1",
+        "schema": "nuestra_cuenta_sync_v2",
         "month": month or config.get("active_month", "2027-01"),
         "exported_at": date.today().isoformat(),
         "members": [{"id": m["id"], "name": m["name"]} for m in config.get("members", [])],
         "transactions": ours,
+        "debts": list(debts or []),
+        "goals": shared_goals,
     }
 
 

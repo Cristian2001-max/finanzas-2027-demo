@@ -952,14 +952,297 @@
     return { question: qRaw, answer, highlights: [`Ahorro: ${summary.saving_rate_pct}%`, `Safe/día: $${fmtIntComma(summary.safe_to_spend_daily_cop)} COP`, `Hormiga: $${fmtIntComma(summary.ant_expenses.month_cop)} COP`], suggested_questions: suggested, engine: 'local-deterministic' };
   }
 
-  function buildCoupleSyncPackage(config, transactions, month = null) {
-    const ours = (transactions || []).filter((t) => t.scope === 'ours' && (!month || String(t.date || '').startsWith(month)));
+  function monthSequenceBack(refMonth, count) {
+    const parts = String(refMonth || '2027-01').split('-');
+    const y = parseInt(parts[0], 10) || 2027;
+    const m = parseInt(parts[1], 10) || 1;
+    const out = [];
+    for (let i = count - 1; i >= 0; i -= 1) {
+      const total = y * 12 + (m - 1) - i;
+      const ny = Math.floor(total / 12);
+      const nm = ((total % 12) + 12) % 12;
+      out.push(`${String(ny).padStart(4, '0')}-${String(nm + 1).padStart(2, '0')}`);
+    }
+    return out;
+  }
+
+  function monthShortLabel(ym) {
+    const labels = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const parts = String(ym || '').split('-');
+    const m = parseInt(parts[1], 10);
+    if (!m || m < 1 || m > 12) return String(ym || '');
+    return `${labels[m - 1]} ${String(parts[0] || '').slice(-2)}`;
+  }
+
+  function suggestTransactionScope(title, category, txType, config, profile = null) {
+    const activeProf = resolveActiveProfile(config, profile);
+    const personalScope = activeProf === 'B' ? 'yours' : 'mine';
+    const text = stripAccents(`${title || ''} ${category || ''}`);
+    const sharedKw = [
+      'arriendo', 'vivienda', 'alquiler', 'administracion', 'servicios', 'agua', 'energia', 'luz',
+      'internet', 'gas', 'mercado', 'supermercado', 'super', 'aseo', 'hogar', 'casa', 'apartamento',
+      'pareja', 'juntos', 'nuestro', 'nuestra', 'compartido', 'compartida', 'comun', 'aniversario',
+      'viaje brasil', 'meta brasil', 'emergencia', 'familia', 'renta',
+    ];
+    const personalKw = [
+      'salario', 'quincena', 'nomina', 'sueldo', 'honorarios', 'freelance', 'bono',
+      'transporte', 'uber', 'taxi', 'bus', 'metro', 'gasolina', 'cafe', 'cafeteria', 'snack',
+      'gimnasio', 'gym', 'ropa', 'zapatos', 'peluqueria', 'barberia', 'personal', 'propio',
+      'mio', 'mia', 'tuyo', 'tuya', 'reserva usd', 'escapada', 'cuidado personal', 'salud', 'medico',
+    ];
+    for (const kw of sharedKw) {
+      if (text.includes(kw)) {
+        return { suggested_scope: 'ours', is_shared: true, space_label: 'En pareja (Compartido)', reason: `Detectado gasto/meta común (${kw})`, confidence: 'alta' };
+      }
+    }
+    for (const kw of personalKw) {
+      if (text.includes(kw)) {
+        return { suggested_scope: personalScope, is_shared: false, space_label: 'Mi espacio (Individual)', reason: `Detectado movimiento personal (${kw})`, confidence: 'alta' };
+      }
+    }
+    if (txType === 'income') {
+      return { suggested_scope: personalScope, is_shared: false, space_label: 'Mi espacio (Individual)', reason: 'Los ingresos suelen registrarse en tu espacio personal', confidence: 'media' };
+    }
+    const defaultShared = ((config && config.mode) || 'pareja') === 'pareja';
     return {
-      schema: 'finanzas2027_couple_sync_v1',
+      suggested_scope: defaultShared ? 'ours' : personalScope,
+      is_shared: defaultShared,
+      space_label: defaultShared ? 'En pareja (Compartido)' : 'Mi espacio (Individual)',
+      reason: 'Basado en tu espacio activo actual',
+      confidence: 'media',
+    };
+  }
+
+  function evaluateDebts(debts, config) {
+    const members = {};
+    for (const m of (config && config.members) || []) members[m.id] = m.name;
+    const nameA = members.A || 'Cristian';
+    const nameB = members.B || 'Jenni';
+    const items = [];
+    let aOwesB = 0;
+    let bOwesA = 0;
+    let pendingCount = 0;
+    for (const raw of debts || []) {
+      const amount = roundTo(Number(raw.amount_cop || 0), 2);
+      const pays = Array.isArray(raw.payments) ? raw.payments : [];
+      const paid = roundTo(Number(raw.paid_cop ?? pays.reduce((s, p) => s + Number(p.amount_cop || 0), 0)), 2);
+      let pending = roundTo(Math.max(0, amount - paid), 2);
+      let status = 'pendiente';
+      if (pending <= 0.01) { status = 'pagada'; pending = 0; }
+      else if (paid > 0) status = 'parcial';
+      if (status !== 'pagada') {
+        pendingCount += 1;
+        if (raw.debtor === 'A' && raw.creditor === 'B') aOwesB += pending;
+        else if (raw.debtor === 'B' && raw.creditor === 'A') bOwesA += pending;
+      }
+      const pct = roundTo(Math.min(100, amount > 0 ? (paid / amount) * 100 : 100), 1);
+      items.push({
+        ...raw,
+        debtor_name: members[raw.debtor] || raw.debtor || 'A',
+        creditor_name: members[raw.creditor] || raw.creditor || 'B',
+        amount_cop: amount,
+        paid_cop: paid,
+        pending_cop: pending,
+        progress_pct: pct,
+        status,
+        payments: pays,
+      });
+    }
+    const netDiff = roundTo(bOwesA - aOwesB, 2);
+    const netObj = netDiff > 0
+      ? { debtor: 'B', creditor: 'A', net_cop: netDiff, summary: `${nameB} le debe ${fmtIntComma(netDiff)} COP neto a ${nameA}` }
+      : (netDiff < 0
+        ? { debtor: 'A', creditor: 'B', net_cop: Math.abs(netDiff), summary: `${nameA} le debe ${fmtIntComma(Math.abs(netDiff))} COP neto a ${nameB}` }
+        : { debtor: null, creditor: null, net_cop: 0, summary: 'Sin deudas pendientes netas entre ambos' });
+    return {
+      items,
+      pending_count: pendingCount,
+      pending_total_cop: roundTo(aOwesB + bOwesA, 2),
+      a_owes_b_cop: roundTo(aOwesB, 2),
+      b_owes_a_cop: roundTo(bOwesA, 2),
+      net_between_members: netObj,
+    };
+  }
+
+  function groupExpensesByCategory(txs) {
+    const totals = {};
+    for (const t of txs || []) {
+      if (t.type === 'expense') {
+        const cat = String(t.category || 'General').trim();
+        totals[cat] = (totals[cat] || 0) + Number(t.amount_cop || 0);
+      }
+    }
+    const grand = Object.values(totals).reduce((a, b) => a + b, 0) || 1;
+    return Object.entries(totals)
+      .map(([category, val]) => ({ category, emoji: getCategoryEmoji(category), amount_cop: roundTo(val, 2), pct: roundTo((val / grand) * 100, 1) }))
+      .sort((a, b) => b.amount_cop - a.amount_cop);
+  }
+
+  function computeSpaceOverview(config, transactions, evaluatedGoals, debtsEval, couple, month, activeProfile) {
+    const monthTxs = (transactions || []).filter((t) => String(t.date || '').startsWith(month));
+    const personalScope = activeProfile === 'B' ? 'yours' : 'mine';
+    const sharedTxs = monthTxs.filter((t) => t.scope === 'ours');
+    const sharedIncDirect = roundTo(sharedTxs.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const householdInc = roundTo(monthTxs.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const sharedExp = roundTo(sharedTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const sharedSav = roundTo(sharedTxs.filter((t) => t.type === 'saving').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const baseCoupleInc = sharedIncDirect > 0 ? sharedIncDirect : householdInc;
+    const membersSummary = ((config && config.members) || []).map((m) => {
+      const mid = m.id;
+      return {
+        id: mid,
+        name: m.name,
+        monthly_income: Number(m.monthly_income || 0),
+        share_pct: mid === 'A' ? couple.active.peso_a_pct : couple.active.peso_b_pct,
+        paid_shared_cop: roundTo(sharedTxs.filter((t) => t.type === 'expense' && t.payer === mid).reduce((s, t) => s + Number(t.amount_cop), 0), 2),
+        expected_shared_cop: mid === 'A' ? couple.active.cuota_esperada_a : couple.active.cuota_esperada_b,
+        saved_shared_cop: roundTo(sharedTxs.filter((t) => t.type === 'saving' && t.payer === mid).reduce((s, t) => s + Number(t.amount_cop), 0), 2),
+        shared_income_cop: roundTo(sharedTxs.filter((t) => t.type === 'income' && t.payer === mid).reduce((s, t) => s + Number(t.amount_cop), 0), 2),
+        owes_debts_cop: mid === 'A' ? debtsEval.a_owes_b_cop : debtsEval.b_owes_a_cop,
+      };
+    });
+    const privateTxs = monthTxs.filter((t) => t.scope === personalScope && t.payer === activeProfile);
+    const myInc = roundTo(privateTxs.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const myExp = roundTo(privateTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const mySav = roundTo(privateTxs.filter((t) => t.type === 'saving').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const mySharedPaid = roundTo(sharedTxs.filter((t) => ['expense', 'saving'].includes(t.type) && t.payer === activeProfile).reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const myGoals = (evaluatedGoals || []).filter((g) => g.scope === personalScope);
+    return {
+      couple_space: {
+        month,
+        available_cop: roundTo(baseCoupleInc - sharedExp - sharedSav, 2),
+        income_cop: baseCoupleInc,
+        shared_income_direct_cop: sharedIncDirect,
+        household_income_cop: householdInc,
+        expenses_cop: sharedExp,
+        savings_cop: sharedSav,
+        categories: groupExpensesByCategory(sharedTxs),
+        members_summary: membersSummary,
+        goals: (evaluatedGoals || []).filter((g) => g.scope === 'ours'),
+        recent_transactions: sharedTxs.slice(0, 12),
+      },
+      private_space: {
+        month,
+        profile: activeProfile,
+        scope: personalScope,
+        available_cop: roundTo(myInc - myExp - mySav - mySharedPaid, 2),
+        income_cop: myInc,
+        expenses_cop: myExp,
+        shared_contribution_cop: mySharedPaid,
+        savings_cop: mySav,
+        total_personal_saved_cop: roundTo(myGoals.reduce((s, g) => s + Number(g.current_amount_cop || 0), 0), 2),
+        categories: groupExpensesByCategory(privateTxs),
+        goals: myGoals,
+        recent_transactions: privateTxs.slice(0, 15),
+      },
+    };
+  }
+
+  function computeReports(config, transactions, goals, debts, settlements, month, period = '1m', viewScope = 'pareja', profile = null) {
+    const activeProf = resolveActiveProfile(config, profile);
+    const personalScope = activeProf === 'B' ? 'yours' : 'mine';
+    const nMonths = ({ '1m': 1, '3m': 3, '12m': 12 })[String(period || '1m').toLowerCase()] || 1;
+    const monthsList = monthSequenceBack(month, nMonths);
+    const monthsSet = new Set(monthsList);
+    const periodTxs = (transactions || []).filter((t) => monthsSet.has(String(t.date || '').slice(0, 7)));
+    const evalGoals = evaluateGoals(goals, config, month);
+    const membersMap = {};
+    for (const m of (config && config.members) || []) membersMap[m.id] = m.name;
+
+    if (viewScope === 'individual') {
+      const scoped = periodTxs.filter((t) => t.scope === personalScope && t.payer === activeProf);
+      const incomeCop = roundTo(scoped.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+      const expensesCop = roundTo(scoped.filter((t) => t.type === 'expense').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+      const savingsCop = roundTo(scoped.filter((t) => t.type === 'saving').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+      const savingCap = roundTo(Math.max(0, incomeCop - expensesCop), 2);
+      const monthlySeries = monthsList.map((ym) => {
+        const mtx = scoped.filter((t) => String(t.date || '').startsWith(ym));
+        const inc = roundTo(mtx.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+        const exp = roundTo(mtx.filter((t) => t.type === 'expense').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+        const sav = roundTo(mtx.filter((t) => t.type === 'saving').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+        return { month: ym, label: monthShortLabel(ym), income_cop: inc, expenses_cop: exp, savings_cop: sav, net_cop: roundTo(inc - exp, 2) };
+      });
+      return {
+        view_scope: 'individual', profile: activeProf, profile_name: membersMap[activeProf] || activeProf,
+        period, months: monthsList, income_cop: incomeCop, expenses_cop: expensesCop, savings_cop: savingsCop,
+        saving_capacity_cop: savingCap, saving_capacity_pct: roundTo(incomeCop > 0 ? (savingCap / incomeCop) * 100 : 0, 1),
+        categories: groupExpensesByCategory(scoped), monthly_series: monthlySeries,
+        goals: evalGoals.filter((g) => g.scope === personalScope), member_contributions: [],
+      };
+    }
+    const sharedTxs = periodTxs.filter((t) => t.scope === 'ours');
+    const incAll = roundTo(periodTxs.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const incSh = roundTo(sharedTxs.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const incomeCop = incSh > 0 ? incSh : incAll;
+    const expensesCop = roundTo(sharedTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const savingsCop = roundTo(sharedTxs.filter((t) => t.type === 'saving').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const periodSavingCop = roundTo(savingsCop + Math.max(0, incomeCop - expensesCop - savingsCop), 2);
+    const monthlySeries = monthsList.map((ym) => {
+      const mAll = periodTxs.filter((t) => String(t.date || '').startsWith(ym));
+      const mSh = sharedTxs.filter((t) => String(t.date || '').startsWith(ym));
+      const mIncSh = roundTo(mSh.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+      const inc = mIncSh > 0 ? mIncSh : roundTo(mAll.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+      const exp = roundTo(mSh.filter((t) => t.type === 'expense').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+      const sav = roundTo(mSh.filter((t) => t.type === 'saving').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+      return { month: ym, label: monthShortLabel(ym), income_cop: inc, expenses_cop: exp, savings_cop: sav, net_cop: roundTo(inc - exp, 2) };
+    });
+    const cA = roundTo(sharedTxs.filter((t) => ['expense', 'saving'].includes(t.type) && t.payer === 'A').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const cB = roundTo(sharedTxs.filter((t) => ['expense', 'saving'].includes(t.type) && t.payer === 'B').reduce((s, t) => s + Number(t.amount_cop), 0), 2);
+    const cTot = (cA + cB) || 1;
+    return {
+      view_scope: 'pareja', period, months: monthsList, income_cop: incomeCop, expenses_cop: expensesCop,
+      savings_cop: savingsCop, period_saving_cop: periodSavingCop, categories: groupExpensesByCategory(sharedTxs),
+      monthly_series: monthlySeries,
+      member_contributions: [
+        { id: 'A', name: membersMap.A || 'Cristian', amount_cop: cA, pct: roundTo((cA / cTot) * 100, 1) },
+        { id: 'B', name: membersMap.B || 'Jenni', amount_cop: cB, pct: roundTo((cB / cTot) * 100, 1) },
+      ],
+      goals: evalGoals.filter((g) => g.scope === 'ours'),
+      debts_summary: evaluateDebts(debts, config),
+    };
+  }
+
+  function computeCalendarData(config, transactions, month, mode = 'pareja', profile = null) {
+    const activeProf = resolveActiveProfile(config, profile);
+    const personalScope = activeProf === 'B' ? 'yours' : 'mine';
+    const parts = String(month || '2027-01').split('-');
+    const y = parseInt(parts[0], 10) || 2027;
+    const m = parseInt(parts[1], 10) || 1;
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const jsFirst = new Date(y, m - 1, 1).getDay(); // 0=Dom .. 6=Sab
+    const firstWeekday = (jsFirst + 6) % 7; // 0=Lun .. 6=Dom
+    const prefix = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}`;
+    const monthTxs = (transactions || []).filter((t) => String(t.date || '').startsWith(prefix));
+    const visibleTxs = mode === 'individual'
+      ? monthTxs.filter((t) => t.scope === personalScope && t.payer === activeProf)
+      : monthTxs.filter((t) => t.scope === 'ours');
+    const days = {};
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const ds = `${prefix}-${String(d).padStart(2, '0')}`;
+      const items = visibleTxs.filter((t) => String(t.date || '') === ds);
+      days[ds] = {
+        date: ds, day: d,
+        income_cop: roundTo(items.filter((t) => t.type === 'income').reduce((s, t) => s + Number(t.amount_cop), 0), 2),
+        expense_cop: roundTo(items.filter((t) => t.type === 'expense').reduce((s, t) => s + Number(t.amount_cop), 0), 2),
+        saving_cop: roundTo(items.filter((t) => t.type === 'saving').reduce((s, t) => s + Number(t.amount_cop), 0), 2),
+        count: items.length,
+        items,
+      };
+    }
+    return { month: prefix, year: y, month_num: m, first_weekday: firstWeekday, days_in_month: daysInMonth, mode, profile: activeProf, days };
+  }
+
+  function buildCoupleSyncPackage(config, transactions, month = null, debts = null, goals = null) {
+    const ours = (transactions || []).filter((t) => t.scope === 'ours' && (!month || String(t.date || '').startsWith(month)));
+    const sharedGoals = (goals || []).filter((g) => g.scope === 'ours');
+    return {
+      schema: 'nuestra_cuenta_sync_v2',
       month: month || (config && config.active_month) || '2027-01',
       exported_at: new Date().toISOString().slice(0, 10),
       members: ((config && config.members) || []).map((m) => ({ id: m.id, name: m.name })),
       transactions: ours,
+      debts: Array.isArray(debts) ? debts : [],
+      goals: sharedGoals,
     };
   }
 
@@ -1023,6 +1306,11 @@
     parseNaturalTransactions,
     applyRecurringTemplates,
     answerFinanceQuestion,
+    suggestTransactionScope,
+    evaluateDebts,
+    computeSpaceOverview,
+    computeReports,
+    computeCalendarData,
     buildCoupleSyncPackage,
     mergeCoupleSyncPackage,
   };
